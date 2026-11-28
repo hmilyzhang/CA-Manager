@@ -229,8 +229,21 @@ export const FULL_REFERENCE = [
 }` }),
 
   // ---------- inventory ----------
-  R('GET', '/api/inventory', 'gInventory', ['any'], 'Asset inventory rows (up to 5000); viewers see their own', '资产清单（最多 5000 行）；普通用户只看自己的',
-    { query: 'itemType=all|x509|pgp|imported  ·  status=all|active|expired|revoked|retired' }),
+  R('GET', '/api/inventory', 'gInventory', ['any'], 'Paged asset inventory rows; viewers see their own', '分页资产清单；普通用户只看自己的',
+    {
+      query: 'itemType=all|x509|pgp|imported  ·  status=all|active|expired|revoked|retired  ·  page=1  ·  limit=50 (1-200)',
+      resp: `{
+  "items": [
+    { "id": 12, "itemType": "x509", "subject": "www.example.com", "owner": "zhangsan",
+      "status": "active", "expiresAt": "2027-05-01T00:00:00Z", "certRequestId": 72 }
+  ],
+  "total": 128,
+  "page": 1,
+  "limit": 50
+}`,
+      note: { en: 'status=expired matches what the list displays: rows stored active whose expiry date has passed count as expired and are returned here, not under active',
+              zh: 'status=expired 与列表显示一致：存储为 active 但到期时间已过的行按"已过期"返回，不会出现在 active 里' },
+    }),
   R('POST', '/api/inventory/import', 'gInventory', ['noAuditor'], 'Import a third-party certificate (public part only)', '导入第三方证书（仅公钥部分）',
     { body: `{
   "certificate": "-----BEGIN CERTIFICATE-----..."

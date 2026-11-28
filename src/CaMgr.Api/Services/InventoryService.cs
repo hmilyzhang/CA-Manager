@@ -38,6 +38,14 @@ public sealed record InventoryItemDto
     public bool Own { get; set; }
 }
 
+public sealed record InventoryListResult
+{
+    public List<InventoryItemDto> Items { get; set; } = [];
+    public int Total { get; set; }
+    public int Page { get; set; }
+    public int Limit { get; set; }
+}
+
 /// <summary>
 /// Asset inventory tracking layer. The CA database remains the source of truth for
 /// X.509 certificate data; this service owns the tracking metadata (owner, assigned
@@ -186,34 +194,76 @@ public sealed class InventoryService(
         return created;
     }
 
-    public async Task<List<InventoryItemDto>> ListAsync(string itemType, string status, string caller, bool canSeeAll)
+    /// <summary>
+    /// Paged inventory list. The status filter follows the displayed status:
+    /// rows stored as "active" whose expiry date has passed are shown as "expired",
+    /// so the expired filter includes them and the active filter excludes them.
+    /// </summary>
+    public async Task<InventoryListResult> ListAsync(string itemType, string status, int page, int limit, string caller, bool canSeeAll)
     {
         await using var db = await dbf.CreateDbContextAsync();
+        var q = FilterQuery(db, itemType, status, caller, canSeeAll);
+        var total = await q.CountAsync();
+        page = Math.Max(1, page);
+        limit = Math.Clamp(limit, 1, 200);
+        var now = DateTime.UtcNow;
+        var rows = await q.Skip((page - 1) * limit).Take(limit).ToListAsync();
+        return new InventoryListResult
+        {
+            Items = rows.Select(i => ToDto(i, caller, now)).ToList(),
+            Total = total,
+            Page = page,
+            Limit = limit,
+        };
+    }
+
+    /// <summary>Full filtered list for the CSV export (no paging, generous cap).</summary>
+    public async Task<List<InventoryItemDto>> ListAllAsync(string itemType, string status, string caller, bool canSeeAll)
+    {
+        await using var db = await dbf.CreateDbContextAsync();
+        var now = DateTime.UtcNow;
+        var rows = await FilterQuery(db, itemType, status, caller, canSeeAll).Take(20000).ToListAsync();
+        return rows.Select(i => ToDto(i, caller, now)).ToList();
+    }
+
+    private IQueryable<InventoryItemEntity> FilterQuery(AppDbContext db, string itemType, string status, string caller, bool canSeeAll)
+    {
         var q = db.InventoryItems.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(itemType) && itemType != "all") q = q.Where(i => i.ItemType == itemType);
-        if (!string.IsNullOrWhiteSpace(status) && status != "all") q = q.Where(i => i.Status == status);
-        if (!canSeeAll) q = q.Where(i => i.Owner == caller);
-        var now = DateTime.UtcNow;
-        var rows = await q.OrderByDescending(i => i.ExpiresAt).Take(5000).ToListAsync();
-        return rows.Select(i => new InventoryItemDto
+        if (!string.IsNullOrWhiteSpace(status) && status != "all")
         {
-            Id = i.Id,
-            ItemType = i.ItemType,
-            RefId = i.RefId,
-            Identifier = i.Identifier,
-            Subject = i.Subject,
-            Owner = i.Owner,
-            AssignedTo = i.AssignedTo,
-            Status = ComputeStatus(i),
-            IssuedAt = i.IssuedAt,
-            ExpiresAt = i.ExpiresAt,
-            Source = i.Source,
-            Notes = i.Notes,
-            CertRequestId = i.ItemType == "x509" ? (int?)i.RefId : null,
-            Expired = i.ExpiresAt.ToUniversalTime() < now && i.Status == "active",
-            Own = i.Owner == caller,
-        }).ToList();
+            var now = DateTime.UtcNow;
+            q = status switch
+            {
+                // synced rows stay "active" in the database even past their expiry date -
+                // the filters must match the status the list actually displays
+                "expired" => q.Where(i => i.Status == "expired" || (i.Status == "active" && i.ExpiresAt < now)),
+                "active" => q.Where(i => i.Status == "active" && i.ExpiresAt >= now),
+                _ => q.Where(i => i.Status == status),
+            };
+        }
+        if (!canSeeAll) q = q.Where(i => i.Owner == caller);
+        return q.OrderByDescending(i => i.ExpiresAt);
     }
+
+    private static InventoryItemDto ToDto(InventoryItemEntity i, string caller, DateTime now) => new()
+    {
+        Id = i.Id,
+        ItemType = i.ItemType,
+        RefId = i.RefId,
+        Identifier = i.Identifier,
+        Subject = i.Subject,
+        Owner = i.Owner,
+        AssignedTo = i.AssignedTo,
+        Status = ComputeStatus(i),
+        IssuedAt = i.IssuedAt,
+        ExpiresAt = i.ExpiresAt,
+        Source = i.Source,
+        Notes = i.Notes,
+        CertRequestId = i.ItemType == "x509" ? (int?)i.RefId : null,
+        Expired = i.ExpiresAt.ToUniversalTime() < now && i.Status == "active",
+        Own = i.Owner == caller,
+    };
 
     private static string ComputeStatus(InventoryItemEntity i) =>
         i.Status != "active" ? i.Status

@@ -192,6 +192,31 @@ expect('admin: audit log', call(admin, 'GET', BASE+'/api/audit?pageSize=1')['tot
 expect('admin: batch revoke authorized', bad_request(admin, 'POST', BASE+'/api/certificates/batch-revoke', {'target':'selected','serials':[],'reason':4}))
 expect('admin: automation request authorized', bad_request(admin, 'POST', BASE+'/api/automation/certificate', {}))
 
+# ---------- inventory: paging + filter semantics ----------
+# the expired filter must follow the displayed status: synced rows stay "active" in the
+# database past their expiry date, so they belong to the expired bucket, not active
+call(admin, 'POST', BASE+'/api/inventory/sync')
+inv = call(admin, 'GET', BASE+'/api/inventory?page=1&limit=5')
+expect('inventory: paged result (items <= limit, total >= page)',
+       isinstance(inv.get('items'), list) and len(inv['items']) <= 5 and inv.get('total', 0) >= len(inv['items']) and inv.get('page') == 1)
+inv2 = call(admin, 'GET', BASE+'/api/inventory?page=2&limit=5')
+ids1 = [i['id'] for i in inv.get('items', [])]
+ids2 = [i['id'] for i in inv2.get('items', [])]
+expect('inventory: page 2 has different rows than page 1', len(ids2) > 0 and not set(ids1) & set(ids2), f'p1={len(ids1)} p2={len(ids2)}')
+expired = call(admin, 'GET', BASE+'/api/inventory?status=expired&limit=200')
+expect('inventory: expired filter returns displayed-expired rows',
+       len(expired.get('items', [])) >= 1 and all(i['status'] == 'expired' for i in expired['items']),
+       f"{len(expired.get('items', []))} rows")
+active = call(admin, 'GET', BASE+'/api/inventory?status=active&limit=200')
+expect('inventory: active filter excludes expired rows',
+       all(i['status'] == 'active' for i in active.get('items', [])))
+pg = call(admin, 'GET', BASE+'/api/inventory?itemType=pgp&limit=200')
+expect('inventory: pgp filter returns only pgp rows',
+       len(pg.get('items', [])) >= 1 and all(i['itemType'] == 'pgp' for i in pg['items']))
+xr = call(admin, 'GET', BASE+'/api/inventory?itemType=x509&limit=200')
+expect('inventory: x509 filter returns only x509 rows',
+       len(xr.get('items', [])) >= 1 and all(i['itemType'] == 'x509' for i in xr['items']))
+
 # ---------- API token: Operator-level on the automation endpoints ----------
 tok = call(admin, 'POST', BASE+'/api/apitokens', {'name':'regression-probe'})
 try:

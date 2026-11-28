@@ -97,7 +97,7 @@ The **Inventory** page (`/inventory`) is a unified tracking list for everything 
 | PGP | Tracking record created with every PGP key generation (only metadata — never key material) |
 | Imported | Third-party certificates pasted as PEM/Base64 (public part only) |
 
-Per item: owner, assigned-to, notes, lifecycle status (`active / expired / revoked / retired`) — `expired` is computed automatically from the expiry date. Viewers see only their own rows; operators/admins see everything; CSV export follows the current filters. Use it to answer "which machine still runs which certificate — and who owns the PGP key for this file share?".
+Per item: owner, assigned-to, notes, lifecycle status (`active / expired / revoked / retired`) — `expired` is computed automatically from the expiry date, and the **status filters follow the displayed status** (a row stored active but past its expiry counts as *expired*, not *active*). The list is **paged server-side** (default 50 rows, up to 200 per page) and stays fast with thousands of rows; the CSV export always covers the full filtered set regardless of paging. Viewers see only their own rows; operators/admins see everything. Use it to answer "which machine still runs which certificate — and who owns the PGP key for this file share?".
 
 ## OCSP Online Responder Monitoring
 

@@ -23,9 +23,11 @@ public sealed class InventoryController(InventoryService inventory, AuditService
     private bool IsAuditor =>
         Enum.TryParse<AppRole>(User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value, out var r) && r == AppRole.Auditor;
 
+    /// <summary>Paged inventory list (viewers see their own rows).</summary>
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? itemType = null, [FromQuery] string? status = null)
-        => Ok(await inventory.ListAsync(itemType, status, Caller, CanSeeAll));
+    public async Task<IActionResult> List([FromQuery] string? itemType = null, [FromQuery] string? status = null,
+        [FromQuery] int page = 1, [FromQuery] int limit = 50)
+        => Ok(await inventory.ListAsync(itemType, status, page, limit, Caller, CanSeeAll));
 
     /// <summary>Imports a third-party certificate (public part only) into the inventory.</summary>
     [HttpPost("import")]
@@ -99,7 +101,7 @@ public sealed class InventoryController(InventoryService inventory, AuditService
     [HttpGet("export")]
     public async Task<IActionResult> Export([FromQuery] string? itemType = null, [FromQuery] string? status = null)
     {
-        var items = await inventory.ListAsync(itemType, status, Caller, CanSeeAll);
+        var items = await inventory.ListAllAsync(itemType, status, Caller, CanSeeAll);
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("Type,Subject,Owner,AssignedTo,Expires,Status,Identifier,Source,Notes");
         foreach (var i in items)

@@ -5,13 +5,13 @@
     <el-alert type="info" :closable="false" style="margin-bottom: 14px" :title="$t('inventory.hint')" />
 
     <div class="filter-bar">
-      <el-radio-group v-model="itemType" @change="reload">
+      <el-radio-group v-model="itemType" @change="reload(true)">
         <el-radio-button value="all">{{ $t('inventory.tAll') }}</el-radio-button>
         <el-radio-button value="x509">{{ $t('inventory.tX509') }}</el-radio-button>
         <el-radio-button value="pgp">{{ $t('inventory.tPgp') }}</el-radio-button>
         <el-radio-button value="imported">{{ $t('inventory.tImported') }}</el-radio-button>
       </el-radio-group>
-      <el-radio-group v-model="status" @change="reload">
+      <el-radio-group v-model="status" @change="reload(true)">
         <el-radio-button value="all">{{ $t('status.all') }}</el-radio-button>
         <el-radio-button value="active">{{ $t('inventory.stActive') }}</el-radio-button>
         <el-radio-button value="expired">{{ $t('status.expired') }}</el-radio-button>
@@ -23,7 +23,7 @@
       <el-button v-if="canSync" plain @click="sync">{{ $t('inventory.sync') }}</el-button>
     </div>
 
-    <el-table :data="items" v-loading="loading" stripe @row-click="onRowClick" row-class-name="clickable">
+    <el-table :data="result.items" v-loading="loading" stripe @row-click="onRowClick" row-class-name="clickable">
       <el-table-column :label="$t('inventory.type')" width="95">
         <template #default="{ row }">{{ $t('inventory.' + row.itemType) }}</template>
       </el-table-column>
@@ -56,7 +56,11 @@
         </template>
       </el-table-column>
     </el-table>
-    <div v-if="!loading && items.length === 0" style="color:#909399;padding:30px;text-align:center">{{ $t('inventory.empty') }}</div>
+    <div v-if="!loading && result.items.length === 0" style="color:#909399;padding:30px;text-align:center">{{ $t('inventory.empty') }}</div>
+    <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center">
+      <span style="color:#909399;font-size:13px">{{ $t('common.matched', { n: result.total }) }}</span>
+      <el-pagination layout="prev, pager, next" :page-size="limit" :total="result.total" :current-page="page" @current-change="onPage" />
+    </div>
 
     <el-dialog v-model="editDlg" :title="$t('inventory.edit')" width="480">
       <el-form label-width="130px">
@@ -90,7 +94,9 @@ import { store, roleAtLeast } from '../store.js'
 const { t } = useI18n()
 const itemType = ref('all')
 const status = ref('all')
-const items = ref([])
+const result = ref({ items: [], total: 0 })
+const page = ref(1)
+const limit = 50
 const loading = ref(false)
 const editDlg = ref(false)
 const editRow = ref(null)
@@ -114,16 +120,19 @@ function statusText(row) {
   return t(key) === key ? s : t(key)
 }
 
-async function reload() {
+async function reload(reset) {
+  if (reset) page.value = 1
   loading.value = true
   try {
-    items.value = await api.get(`/api/inventory?itemType=${itemType.value}&status=${status.value}`)
+    result.value = await api.get(`/api/inventory?itemType=${itemType.value}&status=${status.value}&page=${page.value}&limit=${limit}`)
   } catch (e) {
     ElMessage.error(e.message)
   } finally {
     loading.value = false
   }
 }
+
+function onPage(p) { page.value = p; reload(false) }
 
 function onRowClick(row) {
   if (!canEdit(row)) return
