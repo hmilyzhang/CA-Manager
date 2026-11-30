@@ -14,7 +14,8 @@ public sealed record PgpKeyRequest(
     string Email,         // optional
     string Algorithm,     // RSA3072 | RSA4096 | ECC (Ed25519 + X25519)
     string Password,      // protects the private key; may be empty (strongly discouraged)
-    int ValidityYears);   // 0 = no expiry
+    int ValidityYears,    // 0 = no expiry
+    string? Usage = null);// sign_encrypt (default) | sign | encrypt | auth
 
 public sealed record PgpKeyResult(
     string KeyId,
@@ -25,7 +26,8 @@ public sealed record PgpKeyResult(
     DateTime? ExpiresAt,
     string PublicKeyAsc,
     string PrivateKeyAsc,
-    string FileNameBase);
+    string FileNameBase,
+    string Usage);
 
 /// <summary>
 /// Generates OpenPGP key pairs for file encryption (GnuPG-compatible, ASCII-armored).
@@ -47,6 +49,8 @@ public sealed class PgpService(ILogger<PgpService> log)
         }
         if (req.Algorithm is not ("RSA3072" or "RSA4096" or "ECC"))
             return (null, "算法无效");
+        if (NormalizeUsage(req.Usage) is null)
+            return (null, "用途无效（可选：sign_encrypt / sign / encrypt / auth）");
         if (string.IsNullOrEmpty(req.Password))
             return (null, "请设置私钥密码（文件加密私钥必须加密保护）");
         if (req.Password.Length < 8)
@@ -56,8 +60,21 @@ public sealed class PgpService(ILogger<PgpService> log)
         return (null, "");
     }
 
+    /// <summary>Key usage profiles: null/empty means the general sign+encrypt pair.</summary>
+    public static string? NormalizeUsage(string? usage) => string.IsNullOrWhiteSpace(usage)
+        ? "sign_encrypt"
+        : usage.Trim() switch
+        {
+            "sign_encrypt" => "sign_encrypt",
+            "sign" => "sign",
+            "encrypt" => "encrypt",
+            "auth" => "auth",
+            _ => null,
+        };
+
     public PgpKeyResult Generate(PgpKeyRequest req)
     {
+        var usage = NormalizeUsage(req.Usage)!;
         var userId = string.IsNullOrWhiteSpace(req.Email) ? req.Name : $"{req.Name} <{req.Email}>";
         var created = DateTime.UtcNow;
         var expires = req.ValidityYears > 0 ? created.AddYears(req.ValidityYears) : (DateTime?)null;
@@ -65,49 +82,88 @@ public sealed class PgpService(ILogger<PgpService> log)
 
         var random = new SecureRandom();
 
-        IAsymmetricCipherKeyPairGenerator masterGen;
-        IAsymmetricCipherKeyPairGenerator subGen;
-        PublicKeyAlgorithmTag masterAlg;
-        PublicKeyAlgorithmTag subAlg;
+        // master key capabilities: sign-capable for signing profiles, certify-only otherwise
+        var masterFlags = usage is "sign_encrypt" or "sign"
+            ? PgpKeyFlags.CanSign | PgpKeyFlags.CanCertify
+            : PgpKeyFlags.CanCertify;
 
+        IAsymmetricCipherKeyPairGenerator masterGen;
+        PublicKeyAlgorithmTag masterAlg;
         if (req.Algorithm == "ECC")
         {
-            // modern combo: Ed25519 for signatures + X25519 for encryption (GnuPG 2.1+)
             masterAlg = PublicKeyAlgorithmTag.EdDsa;
-            subAlg = PublicKeyAlgorithmTag.ECDH;
             var m = new Ed25519KeyPairGenerator();
             m.Init(new Ed25519KeyGenerationParameters(random));
             masterGen = m;
-            var s = new X25519KeyPairGenerator();
-            s.Init(new X25519KeyGenerationParameters(random));
-            subGen = s;
         }
         else
         {
-            var bits = req.Algorithm == "RSA4096" ? 4096 : 3072;
             masterAlg = PublicKeyAlgorithmTag.RsaGeneral;
-            subAlg = PublicKeyAlgorithmTag.RsaGeneral;
             var m = new RsaKeyPairGenerator();
-            m.Init(new RsaKeyGenerationParameters(BigInteger.ValueOf(0x10001), random, bits, 25));
+            m.Init(new RsaKeyGenerationParameters(BigInteger.ValueOf(0x10001), random, req.Algorithm == "RSA4096" ? 4096 : 3072, 25));
             masterGen = m;
-            var s = new RsaKeyPairGenerator();
-            s.Init(new RsaKeyGenerationParameters(BigInteger.ValueOf(0x10001), random, bits, 25));
-            subGen = s;
+        }
+
+        // subkey per usage: encryption for encrypt-capable profiles, an authentication
+        // (signing-capable, e.g. SSH) key for auth; a sign-only key has no subkey
+        var needEncryptSub = usage is "sign_encrypt" or "encrypt";
+        var needAuthSub = usage == "auth";
+        PgpKeyPair? subPair = null;
+        var subSub = new PgpSignatureSubpacketGenerator();
+        if (needEncryptSub || needAuthSub)
+        {
+            IAsymmetricCipherKeyPairGenerator subGen;
+            PublicKeyAlgorithmTag subAlg;
+            if (needAuthSub)
+            {
+                // ECDH keys cannot authenticate - auth subkeys are Ed25519 (ECC) or RSA
+                if (req.Algorithm == "ECC")
+                {
+                    subAlg = PublicKeyAlgorithmTag.EdDsa;
+                    var s = new Ed25519KeyPairGenerator();
+                    s.Init(new Ed25519KeyGenerationParameters(random));
+                    subGen = s;
+                }
+                else
+                {
+                    subAlg = PublicKeyAlgorithmTag.RsaGeneral;
+                    var s = new RsaKeyPairGenerator();
+                    s.Init(new RsaKeyGenerationParameters(BigInteger.ValueOf(0x10001), random, req.Algorithm == "RSA4096" ? 4096 : 3072, 25));
+                    subGen = s;
+                }
+                // RFC 4880 key flag 0x20 = this key may be used for authentication
+                // (BouncyCastle's PgpKeyFlags class only defines the certify/sign/encrypt constants)
+                subSub.SetKeyFlags(false, 0x20);
+            }
+            else
+            {
+                if (req.Algorithm == "ECC")
+                {
+                    subAlg = PublicKeyAlgorithmTag.ECDH;
+                    var s = new X25519KeyPairGenerator();
+                    s.Init(new X25519KeyGenerationParameters(random));
+                    subGen = s;
+                }
+                else
+                {
+                    subAlg = PublicKeyAlgorithmTag.RsaGeneral;
+                    var s = new RsaKeyPairGenerator();
+                    s.Init(new RsaKeyGenerationParameters(BigInteger.ValueOf(0x10001), random, req.Algorithm == "RSA4096" ? 4096 : 3072, 25));
+                    subGen = s;
+                }
+                subSub.SetKeyFlags(false, PgpKeyFlags.CanEncryptCommunications | PgpKeyFlags.CanEncryptStorage);
+            }
+            if (expirySeconds > 0) subSub.SetKeyExpirationTime(false, expirySeconds);
+            subPair = new PgpKeyPair(subAlg, subGen.GenerateKeyPair(), created);
         }
 
         var masterPair = new PgpKeyPair(masterAlg, masterGen.GenerateKeyPair(), created);
-        var subPair = new PgpKeyPair(subAlg, subGen.GenerateKeyPair(), created);
 
-        // master key: sign + certify; subkey: encryption (communications + storage)
         var masterSub = new PgpSignatureSubpacketGenerator();
-        masterSub.SetKeyFlags(false, PgpKeyFlags.CanSign | PgpKeyFlags.CanCertify);
+        masterSub.SetKeyFlags(false, masterFlags);
         masterSub.SetPreferredSymmetricAlgorithms(false, [(int)SymmetricKeyAlgorithmTag.Aes256, (int)SymmetricKeyAlgorithmTag.Aes192]);
         masterSub.SetPreferredHashAlgorithms(false, [(int)HashAlgorithmTag.Sha512, (int)HashAlgorithmTag.Sha384, (int)HashAlgorithmTag.Sha256]);
         if (expirySeconds > 0) masterSub.SetKeyExpirationTime(false, expirySeconds);
-
-        var subSub = new PgpSignatureSubpacketGenerator();
-        subSub.SetKeyFlags(false, PgpKeyFlags.CanEncryptCommunications | PgpKeyFlags.CanEncryptStorage);
-        if (expirySeconds > 0) subSub.SetKeyExpirationTime(false, expirySeconds);
 
         var ring = new PgpKeyRingGenerator(
             PgpSignature.PositiveCertification,
@@ -119,7 +175,7 @@ public sealed class PgpService(ILogger<PgpService> log)
             masterSub.Generate(),
             null,
             random);
-        ring.AddSubKey(subPair, subSub.Generate(), null, HashAlgorithmTag.Sha512);
+        if (subPair is not null) ring.AddSubKey(subPair, subSub.Generate(), null, HashAlgorithmTag.Sha512);
 
         var secretRing = ring.GenerateSecretKeyRing();
         var publicRing = ring.GeneratePublicKeyRing();
@@ -129,11 +185,19 @@ public sealed class PgpService(ILogger<PgpService> log)
 
         var fingerprint = Convert.ToHexString(FingerprintOf(publicRing)).ToLowerInvariant();
         var keyId = fingerprint[^16..];
-        var algoText = req.Algorithm == "ECC" ? "Ed25519 + X25519" : req.Algorithm;
+        // display text: ECC auth/sign-only keys have no X25519 part; non-default usages are appended
+        var algoText = req.Algorithm == "ECC" && needEncryptSub ? "Ed25519 + X25519" : req.Algorithm == "ECC" ? "Ed25519" : req.Algorithm;
+        algoText = usage switch
+        {
+            "sign" => algoText + " · sign-only",
+            "encrypt" => algoText + " · encrypt-only",
+            "auth" => algoText + " · auth",
+            _ => algoText,
+        };
 
-        log.LogInformation("PGP key generated: id={KeyId} user={UserId} algo={Algo}", keyId, userId, algoText);
+        log.LogInformation("PGP key generated: id={KeyId} user={UserId} algo={Algo} usage={Usage}", keyId, userId, algoText, usage);
         return new PgpKeyResult(keyId, FormatFp(fingerprint), userId, algoText,
-            created.ToLocalTime(), expires?.ToLocalTime(), pubAsc, privAsc, Sanitize(userId));
+            created.ToLocalTime(), expires?.ToLocalTime(), pubAsc, privAsc, Sanitize(userId), usage);
     }
 
     private static byte[] masterKeyFingerprint(PgpPublicKeyRingBundle bundle)

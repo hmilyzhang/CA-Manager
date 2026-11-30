@@ -137,6 +137,9 @@ mine = {a['id'] for a in allq}
 expect('operator: sees approval queue', aid_cert in mine and aid_pgp in mine, sorted(mine)[:5])
 res = call(operator, 'POST', BASE+f'/api/approvals/{aid_pgp}/approve')
 expect('operator: approve pgp', res.get('disposition') == 0)
+pgprec2 = call(operator, 'GET', BASE+'/api/pgprecords')
+expect('pgp tracking: approved viewer key registered', isinstance(pgprec2, list) and any(r['username'] == 'testuser' for r in pgprec2),
+       f"{len(pgprec2) if isinstance(pgprec2, list) else pgprec2} records")
 res = call(operator, 'POST', BASE+f'/api/approvals/{aid_cert}/approve')
 expect('operator: approve cert (CA decides)', 'requestId' in res, res)
 rid = res['requestId']
@@ -145,6 +148,20 @@ cert_issued = res.get('disposition') == 3
 pgp = call(operator, 'POST', BASE+'/api/tools/pgp/generate', {
     'name':'Op User', 'email':'op@test.lab', 'algorithm':'RSA3072', 'password':'OpPgp#2026', 'validityYears':1})
 expect('operator: pgp generates immediately (no approval)', pgp.get('pendingApproval') is None and pgp.get('privateKeyAsc'))
+expect('operator: pgp usage defaults to sign_encrypt', pgp.get('usage') == 'sign_encrypt')
+
+# usage profiles + tracking records
+ak = call(operator, 'POST', BASE+'/api/tools/pgp/generate', {
+    'name':'Op Auth', 'email':'', 'algorithm':'ECC', 'password':'OpPgp#2026', 'validityYears':1, 'usage':'auth'})
+expect('operator: pgp auth usage (auth subkey)', ak.get('usage') == 'auth' and 'auth' in ak.get('algorithm', ''), ak.get('algorithm'))
+sk = call(operator, 'POST', BASE+'/api/tools/pgp/generate', {
+    'name':'Op Sign', 'email':'', 'algorithm':'RSA3072', 'password':'OpPgp#2026', 'validityYears':1, 'usage':'sign'})
+expect('operator: pgp sign-only usage (no subkey)', sk.get('usage') == 'sign' and 'sign-only' in sk.get('algorithm', ''), sk.get('algorithm'))
+expect('operator: pgp invalid usage rejected', bad_request(operator, 'POST', BASE+'/api/tools/pgp/generate', {
+    'name':'Op Bad', 'email':'', 'algorithm':'ECC', 'password':'OpPgp#2026', 'validityYears':1, 'usage':'nope'}))
+pgprec = call(operator, 'GET', BASE+'/api/pgprecords')
+expect('pgp tracking: direct generation registered', isinstance(pgprec, list) and any(r['username'] == 'reg_operator' for r in pgrec),
+       f"{len(pgprec) if isinstance(pgprec, list) else pgprec} records")
 
 # viewer downloads both one-time
 blob = call(viewer2, 'POST', BASE+f'/api/approvals/{aid_pgp}/pgp', raw=True)

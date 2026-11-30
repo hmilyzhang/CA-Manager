@@ -191,13 +191,13 @@ General conventions:
 
 ### SOP-10 Generate a PGP key pair
 
-- **Trigger**: a user needs an OpenPGP key pair for file encryption.
+- **Trigger**: a user needs an OpenPGP key pair (file encryption, signing, or SSH login).
 - **Permissions**: everyone except Auditor.
 - **Steps**:
-  1. On **PGP Keys** (`/pgp`), choose algorithm (RSA/ECC) and size, then generate.
+  1. On **PGP Keys** (`/pgp`), choose the **usage**: *Sign + Encrypt* (default, the general pair), *Sign only*, *Encrypt only*, or *Authentication* (SSH/login; the auth subkey is Ed25519/RSA — X25519 keys cannot authenticate). Then choose algorithm (ECC default; RSA3072/4096 for legacy partners) and validity — **1 or 2 years, 1 year by default** — and generate.
   2. **The private key is returned once, in the generation response only** — save it immediately; it cannot be retrieved after leaving the page, and the server retains no key material.
-  3. A lost private key means regenerating and re-distributing the public key.
-- **Completion criteria**: public key distributed, private key stored offline.
+  3. A lost private key means regenerating and re-distributing the public key. Every generated/approved key is registered in the PGP tracking records (**Inventory** / pgprecords), where its status (active / revoked / lost / compromised) is maintained.
+- **Completion criteria**: public key distributed, private key stored offline, tracking record present with the right status.
 
 ### SOP-11 Audit log queries and monthly archiving
 

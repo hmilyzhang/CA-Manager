@@ -205,20 +205,22 @@ export const FULL_REFERENCE = [
   "name": "Zhang San",
   "email": "zhangsan@example.com",
   "algorithm": "ECC",
+  "usage": "sign_encrypt",
   "password": "YourPgp#2026",
-  "validityYears": 2
+  "validityYears": 1
 }`,
       resp: `{
   "keyId": "3F2A9C41...",
   "fingerprint": "9C41...",
   "userId": "Zhang San <zhangsan@example.com>",
   "algorithm": "Ed25519 + X25519",
-  "expiresAt": "2028-11-23T00:00:00",
+  "usage": "sign_encrypt",
+  "expiresAt": "2027-11-23T00:00:00",
   "publicKeyAsc": "-----BEGIN PGP PUBLIC KEY BLOCK-----...",
   "privateKeyAsc": "-----BEGIN PGP PRIVATE KEY BLOCK-----..."
 }`,
-      note: { en: 'algorithm: ECC (Ed25519 + X25519, recommended) | RSA3072 | RSA4096. Viewers: queued for approval (pendingApproval, approvalId, keyId). Operators/Admins: keys are returned once in this response and never stored.',
-              zh: 'algorithm：ECC（Ed25519 + X25519，推荐）| RSA3072 | RSA4096。普通用户：进入审批队列（返回 pendingApproval、approvalId、keyId）。操作员/管理员：密钥仅在本响应中返回一次，服务器不留存。' },
+      note: { en: 'algorithm: ECC (Ed25519 + X25519, recommended) | RSA3072 | RSA4096. usage: sign_encrypt (default, master signs + encryption subkey) | sign (signing only, no subkey) | encrypt (certify-only master + encryption subkey) | auth (authentication subkey for SSH; Ed25519/RSA). validityYears: 1 | 2. Viewers: queued for approval (pendingApproval, approvalId, keyId). Operators/Admins: keys are returned once in this response and never stored.',
+              zh: 'algorithm：ECC（Ed25519 + X25519，推荐）| RSA3072 | RSA4096。usage：sign_encrypt（默认，主密钥可签名 + 加密子密钥）| sign（仅签名，无子密钥）| encrypt（仅认证的主密钥 + 加密子密钥）| auth（认证子密钥，可用于 SSH；Ed25519/RSA）。validityYears：1 | 2。普通用户：进入审批队列（返回 pendingApproval、approvalId、keyId）。操作员/管理员：密钥仅在本响应中返回一次，服务器不留存。' },
     }),
   R('GET', '/api/pgprecords', 'gPgp', ['any'], 'PGP key tracking records (metadata only); viewers see their own', 'PGP 密钥追踪记录（仅元数据）；普通用户只看自己的',
     { query: 'status=active|revoked|lost|compromised|all' }),

@@ -241,7 +241,9 @@ export const messages = {
       result: '生成结果', fingerprint: '指纹',
       warnOnce: '私钥仅此一次可下载！请立即保存到安全位置；关闭或刷新页面后将无法再获取。',
       dlPub: '下载公钥 (.asc)', dlPriv: '下载私钥 (.asc)', copyPub: '复制公钥', copied: '已复制',
-      usage: 'GnuPG 使用示例',
+      usage: '用途', example: 'GnuPG 使用示例',
+      usage_sign_encrypt: '签名 + 加密（通用）', usage_sign: '仅签名', usage_encrypt: '仅加密', usage_auth: '认证（SSH / 登录）',
+      authSshHint: '# gpg-agent 启用 SSH 支持（--enable-ssh）后可作 SSH 登录密钥',
     },
     notify: {
       title: '通知设置', hint: '每日到点自动扫描四类事件（证书到期 / CA 证书 / CRL 状态 / 待处理积压）并发送汇总邮件',
@@ -497,7 +499,9 @@ export const messages = {
       result: 'Result', fingerprint: 'Fingerprint',
       warnOnce: 'The private key can be downloaded only ONCE! Save it somewhere safe now; after leaving this page it cannot be retrieved again.',
       dlPub: 'Download public key (.asc)', dlPriv: 'Download private key (.asc)', copyPub: 'Copy public key', copied: 'Copied',
-      usage: 'GnuPG usage',
+      usage: 'Key usage', example: 'GnuPG usage example',
+      usage_sign_encrypt: 'Sign + Encrypt (general)', usage_sign: 'Sign only', usage_encrypt: 'Encrypt only', usage_auth: 'Authentication (SSH / login)',
+      authSshHint: '# usable as an SSH login key once gpg-agent SSH support is enabled (--enable-ssh)',
     },
     notify: {
       title: 'Notifications', hint: 'Scans four event types daily (expiring certs / CA cert / CRL status / pending backlog) and sends a digest mail',

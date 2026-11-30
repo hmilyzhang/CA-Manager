@@ -38,7 +38,10 @@ public sealed class ToolsController(PgpService pgp, ApprovalService approvals, I
             var result = pgp.Generate(req);
             // audit records identity + key id only — never the password or key material
             await audit.LogAsync("pgp_generate", "pgp", result.KeyId,
-                $"user=\"{result.UserId}\" algo={result.Algorithm} expiry={result.ExpiresAt:yyyy-MM-dd}", User_, Ip);
+                $"user=\"{result.UserId}\" algo={result.Algorithm} usage={result.Usage} expiry={result.ExpiresAt:yyyy-MM-dd}", User_, Ip);
+            // the key is real from this moment on - register the tracking record
+            await inventory.AddPgpRecordAsync(User_, result.UserId, result.KeyId, result.Fingerprint.Replace(" ", ""),
+                result.Algorithm, req.ValidityYears, result.ExpiresAt ?? DateTime.UtcNow.AddYears(100));
             return Ok(result);
         }
         catch (Exception ex)

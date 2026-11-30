@@ -108,7 +108,9 @@ public sealed class ApprovalService(
             CsrBase64 = result.PublicKeyAsc,                                        // public key (safe to keep)
             KeyBlob = System.Text.Encoding.UTF8.GetBytes(result.PrivateKeyAsc),     // secret ring, passphrase-protected by PGP itself
             Status = "pending",
-            Comment = $"keyId={result.KeyId} fp={result.Fingerprint}",
+            // keyId / fingerprint / expiry / validity are parsed on approval to create the tracking record;
+            // the fingerprint is stored without spaces so the parser can capture it in one token
+            Comment = $"keyId={result.KeyId} fp={result.Fingerprint.Replace(" ", "")} expires={(result.ExpiresAt?.ToString("yyyy-MM-dd") ?? "never")} validity={req.ValidityYears}",
             CreatedAt = DateTime.UtcNow,
         };
         db.ApprovalRequests.Add(entry);
@@ -162,6 +164,27 @@ public sealed class ApprovalService(
             row.Status = "approved";
             row.DecidedBy = decidedBy;
             row.DecidedAt = DateTime.UtcNow;
+            // the key is deliverable from this moment on - register the tracking record
+            // (keyId / fingerprint / expiry / validity were stored in the comment at submission)
+            var meta = System.Text.RegularExpressions.Regex.Match(row.Comment,
+                "keyId=(?<key>[^ ]+) fp=(?<fp>[0-9A-Fa-f]+) expires=(?<exp>[^ ]+) validity=(?<years>\\d+)");
+            if (meta.Success)
+            {
+                try
+                {
+                    var years = int.Parse(meta.Groups["years"].Value);
+                    var expiresAt = meta.Groups["exp"].Value == "never"
+                        ? DateTime.UtcNow.AddYears(100)
+                        : DateTime.Parse(meta.Groups["exp"].Value, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime();
+                    await inventory.AddPgpRecordAsync(row.Username, row.CommonName, meta.Groups["key"].Value,
+                        meta.Groups["fp"].Value, row.KeyAlgorithm, years, expiresAt);
+                }
+                catch (Exception ex)
+                {
+                    // the approval itself must not fail over the tracking record
+                    log.LogWarning(ex, "failed to create the PGP tracking record for approval {Id}", row.Id);
+                }
+            }
             await db.SaveChangesAsync();
             return (0, 0);
         }
