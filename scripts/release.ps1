@@ -3,7 +3,13 @@
 #
 # Usage:
 #   powershell -File scripts\release.ps1 -Version v1.8.2 -Notes "what changed"
+#   powershell -File scripts\release.ps1 -Version v1.8.2 -NotesFile release-notes.md
 #   powershell -File scripts\release.ps1 -Version v1.8.2 -PackageOnly   # build + verify the zip only
+#
+# For non-ASCII (Chinese) release notes ALWAYS use -NotesFile: -Notes arrives on the
+# command line where PowerShell 5.1 has no reliable encoding, and Get-Content without
+# a BOM decodes UTF-8 as ANSI - both garble the text before it reaches the APIs.
+# -NotesFile is read with .NET UTF-8, which is why it is safe.
 #
 # Notes:
 # - The package is assembled from the source tree into dist\CA-Mgr (never copied from the
@@ -14,7 +20,8 @@
 #   tracked changes before releasing.
 param(
     [Parameter(Mandatory = $true)][string]$Version,   # e.g. v1.8.2
-    [string]$Notes = '',
+    [string]$Notes = '',                              # inline notes (ASCII only - see above)
+    [string]$NotesFile = '',                          # path to a UTF-8 notes file (safe for Chinese)
     [switch]$PackageOnly                              # build + verify the zip, skip git / releases
 )
 $ErrorActionPreference = 'Stop'
@@ -58,6 +65,13 @@ if ($untracked.Count -gt 0) {
 }
 $dotnet = Join-Path $root '.dotnet\dotnet.exe'
 if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
+
+# release notes: -NotesFile wins (UTF-8 safe via .NET); -Notes is for inline ASCII only
+if ($NotesFile) {
+    if (-not (Test-Path $NotesFile)) { Die "notes file not found: $NotesFile" }
+    $Notes = [IO.File]::ReadAllText((Resolve-Path $NotesFile))
+    Write-Host ("  notes loaded from {0} ({1} chars)" -f (Split-Path $NotesFile -Leaf), $Notes.Length)
+}
 
 # ---------- 1. bump the version files ----------
 # A ConvertTo-Json round-trip would reformat package.json, and Set-Content -Encoding UTF8
