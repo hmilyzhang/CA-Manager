@@ -23,7 +23,7 @@ Certificate requests submitted by Viewers (both paste-CSR and self-service gener
 
 1. The request lands in the **Approvals** queue (`/approvals`). Self-service private keys are escrowed **encrypted with the submitter's own PFX password** (AES-256-GCM) — the server never holds the plaintext.
 2. An Operator/Administrator approves (the request is then submitted to the CA) or rejects (escrowed key material is wiped).
-3. Once issued, the submitter downloads a **PFX one time** using the password chosen at submission; the escrowed key is wiped immediately after.
+3. Once issued, the submitter downloads a **PFX one time** using the password chosen at submission; the escrowed key is wiped immediately after. Alternatively, the same dialog offers a **ZIP deployment kit**: certificate (cer/pem), private key (key), PFX, the original CSR (req) and a synthesized certreq INF — the ZIP consumes the same one-time escrow as the PFX download. Paste-CSR requests (private key on the requester's machine) get a slimmed ZIP with cer/pem/req/inf only.
 4. Every step (submission / approval / rejection / download) is audited, and approvers receive an optional SMTP notification.
 
 ## Web ↔ certutil Equivalents

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CaMgr.Api.Controllers;
 
-public record PfxDownloadRequest(string Password);
+public record PfxDownloadRequest(string? Password);
 
 [ApiController]
 [Route("api/approvals")]
@@ -78,7 +78,7 @@ public sealed class ApprovalsController(
     [HttpPost("{id:int}/pfx")]
     public async Task<IActionResult> DownloadPfx(int id, [FromBody] PfxDownloadRequest req)
     {
-        if (string.IsNullOrWhiteSpace(req.Password)) return BadRequest(new { error = "请输入 PFX 密码" });
+        if (string.IsNullOrWhiteSpace(req?.Password)) return BadRequest(new { error = "请输入 PFX 密码" });
         try
         {
             var (pfx, fileName) = await approvals.BuildPfxAsync(id, User_, IsOperator, req.Password);
@@ -88,6 +88,25 @@ public sealed class ApprovalsController(
         catch (Exception ex)
         {
             await audit.LogAsync("approval_pfx", "approval", id.ToString(), ex.Message, User_, Ip, success: false);
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>One-time ZIP deployment kit for an approved request: cer/pem (+key/pfx for self-service
+    /// rows) + the original CSR (req) + a synthesized certreq INF + README. Consumes the same one-time
+    /// escrow as the PFX download; paste-CSR requests ship without key/pfx (no password needed).</summary>
+    [HttpPost("{id:int}/zip")]
+    public async Task<IActionResult> DownloadKit(int id, [FromBody] PfxDownloadRequest req)
+    {
+        try
+        {
+            var (zip, fileName) = await approvals.BuildKitAsync(id, User_, IsOperator, req?.Password ?? "");
+            await audit.LogAsync("approval_zip", "approval", id.ToString(), $"file={fileName}", User_, Ip);
+            return File(zip, "application/zip", fileName);
+        }
+        catch (Exception ex)
+        {
+            await audit.LogAsync("approval_zip", "approval", id.ToString(), ex.Message, User_, Ip, success: false);
             return BadRequest(new { error = ex.Message });
         }
     }

@@ -96,6 +96,13 @@ r = call(viewer2, 'POST', BASE+'/api/requests/self-service', {
 expect('viewer: self-service goes to approval', r.get('pendingApproval') is True, r)
 aid_cert = r['approvalId']
 
+# a second self-service round for the ZIP kit download (kept separate from the PFX flow)
+r = call(viewer2, 'POST', BASE+'/api/requests/self-service', {
+    'commonName':'regzip.test.lab', 'san':['regzip.test.lab'],
+    'keyAlgorithm':'RSA2048', 'template':'User', 'pfxPassword':'RegPfx#2026'})
+expect('viewer: self-service #2 goes to approval', r.get('pendingApproval') is True, r)
+aid_zip = r['approvalId']
+
 r = call(viewer2, 'POST', BASE+'/api/tools/pgp/generate', {
     'name':'Reg User', 'email':'reg@test.lab', 'algorithm':'ECC', 'password':'RegPgp#2026', 'validityYears':1})
 expect('viewer: pgp goes to approval', r.get('pendingApproval') is True, r)
@@ -144,6 +151,9 @@ res = call(operator, 'POST', BASE+f'/api/approvals/{aid_cert}/approve')
 expect('operator: approve cert (CA decides)', 'requestId' in res, res)
 rid = res['requestId']
 cert_issued = res.get('disposition') == 3
+res = call(operator, 'POST', BASE+f'/api/approvals/{aid_zip}/approve')
+expect('operator: approve cert #2 (zip kit)', 'requestId' in res, res)
+zip_issued = res.get('disposition') == 3
 
 pgp = call(operator, 'POST', BASE+'/api/tools/pgp/generate', {
     'name':'Op User', 'email':'op@test.lab', 'algorithm':'RSA3072', 'password':'OpPgp#2026', 'validityYears':1})
@@ -176,6 +186,20 @@ if cert_issued:
     expect('viewer: cert pfx one-time download', len(blob) > 500)
 else:
     expect('viewer: cert pfx skipped (CA denied by template perms - environment)', True)
+
+if zip_issued:
+    blob = call(viewer2, 'POST', BASE+f'/api/approvals/{aid_zip}/zip', {'password':'RegPfx#2026'}, raw=True)
+    import io, zipfile
+    entries = zipfile.ZipFile(io.BytesIO(blob)).namelist()
+    expect('viewer: zip kit downloads (PK magic)', blob[:2] == b'PK' and len(blob) > 1500, len(blob))
+    expect('viewer: zip kit contains the full set',
+           any(n.endswith('.cer') for n in entries) and any(n.endswith('.pem') for n in entries)
+           and any(n.endswith('.key') for n in entries) and any(n.endswith('.pfx') for n in entries)
+           and any(n.endswith('.req') for n in entries) and any(n.endswith('.inf') for n in entries)
+           and 'README.txt' in entries, entries)
+    expect('viewer: zip second download blocked', forbidden(viewer2, 'POST', BASE+f'/api/approvals/{aid_zip}/zip', {'password':'RegPfx#2026'}))
+else:
+    expect('viewer: zip kit skipped (CA denied by template perms - environment)', True)
 
 expect('operator: forbidden user management', forbidden(operator, 'POST', BASE+'/api/users', {'username':'x1','password':'x'*10,'role':'Viewer'}))
 expect('operator: forbidden CRL period change', forbidden(operator, 'POST', BASE+'/api/ca/crl/period', {'baseUnits':2,'basePeriod':'Weeks','deltaUnits':1,'deltaPeriod':'Days'}))

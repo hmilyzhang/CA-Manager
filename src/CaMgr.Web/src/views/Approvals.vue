@@ -42,6 +42,8 @@
           </template>
           <el-button v-if="row.downloadable && row.type === 'self' && (row.own || canDecide)" size="small" type="primary" plain
             @click="openPfx(row)">{{ $t('approvals.downloadPfx') }}</el-button>
+          <el-button v-if="kitVisible(row)" size="small" type="warning" plain
+            @click="openPfx(row)">{{ $t('approvals.downloadZip') }}</el-button>
           <el-button v-if="row.downloadable && row.type === 'pgp' && (row.own || canDecide)" size="small" type="primary" plain
             @click="downloadPgp(row)">{{ $t('approvals.downloadPgp') }}</el-button>
           <el-button v-if="row.requestId" size="small" @click="$router.push('/certificates/' + row.requestId)">
@@ -52,16 +54,20 @@
     </el-table>
     <div v-if="!loading && items.length === 0" style="color:#909399;padding:30px;text-align:center">{{ $t('requests.empty') }}</div>
 
-    <el-dialog v-model="pfxDlg" :title="$t('approvals.pfxTitle')" width="420">
+    <el-dialog v-model="pfxDlg" :title="$t('approvals.pfxTitle')" width="460">
       <el-alert type="warning" :closable="false" style="margin-bottom: 12px" :title="$t('approvals.pfxOnce')" />
+      <el-alert v-if="pfxRow && pfxRow.type === 'csr'" type="info" :closable="false"
+        style="margin-bottom: 12px" :title="$t('approvals.zipCsrNote')" />
       <el-form label-width="110px">
-        <el-form-item :label="$t('pgp.passphrase')">
+        <el-form-item v-if="pfxRow && pfxRow.type === 'self'" :label="$t('pgp.passphrase')">
           <el-input v-model="pfxPassword" type="password" show-password :placeholder="$t('approvals.pfxPwdPh')" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="pfxDlg = false">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="downloading" @click="doDownloadPfx">{{ $t('approvals.downloadPfx') }}</el-button>
+        <el-button v-if="pfxRow && pfxRow.type === 'self'" type="primary" :loading="downloading"
+          @click="doDownloadPfx">{{ $t('approvals.downloadPfx') }}</el-button>
+        <el-button type="warning" :loading="downloading" @click="doDownloadZip">{{ $t('approvals.downloadZip') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -150,11 +156,18 @@ function openPfx(row) {
   pfxDlg.value = true
 }
 
-async function doDownloadPfx() {
-  if (!pfxPassword.value) return ElMessage.warning(t('approvals.pfxPwdPh'))
+// zip entry point: self-service rows with escrow, and paste-CSR rows once approved + issued
+function kitVisible(row) {
+  if (!(row.own || canDecide.value)) return false
+  if (row.type === 'self') return !!row.downloadable
+  return row.type === 'csr' && row.status === 'approved' && !!row.requestId
+}
+
+async function doDownloadKit(kind) {
+  if (pfxRow.value.type === 'self' && kind === 'pfx' && !pfxPassword.value) return ElMessage.warning(t('approvals.pfxPwdPh'))
   downloading.value = true
   try {
-    const resp = await fetch(`/api/approvals/${pfxRow.value.id}/pfx`, {
+    const resp = await fetch(`/api/approvals/${pfxRow.value.id}/${kind}`, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pfxPassword.value }),
@@ -166,11 +179,13 @@ async function doDownloadPfx() {
     const blob = await resp.blob()
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = pfxRow.value.commonName + '.pfx'
+    a.download = kind === 'pfx'
+      ? pfxRow.value.commonName + '.pfx'
+      : pfxRow.value.commonName + '-kit.zip'
     a.click()
     URL.revokeObjectURL(a.href)
     pfxDlg.value = false
-    ElMessage.success(t('approvals.pfxDownloaded'))
+    ElMessage.success(t(kind === 'pfx' ? 'approvals.pfxDownloaded' : 'approvals.zipDownloaded'))
     reload()
   } catch (e) {
     ElMessage.error(e.message)
@@ -178,6 +193,9 @@ async function doDownloadPfx() {
     downloading.value = false
   }
 }
+
+function doDownloadPfx() { return doDownloadKit('pfx') }
+function doDownloadZip() { return doDownloadKit('zip') }
 
 onMounted(reload)
 </script>

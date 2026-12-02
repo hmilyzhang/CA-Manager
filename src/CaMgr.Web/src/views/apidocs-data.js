@@ -158,6 +158,22 @@ export const FULL_REFERENCE = [
       note: { en: 'password = the PFX password chosen at submission. Returns the binary PFX file; the escrowed key is wiped afterwards.',
               zh: 'password 为提交申请时设置的 PFX 密码。返回二进制 PFX 文件；下载后托管密钥立即销毁。' },
     }),
+  R('POST', '/api/approvals/{id}/zip', 'gApprovals', ['owner', 'operator', 'admin'], 'One-time ZIP deployment kit for an approved request', '一次性下载已批准申请的 ZIP 部署包',
+    {
+      body: `{
+  "password": "YourPfx#2026"
+}`,
+      resp: `application/zip
+  {name}.cer   - certificate (DER)
+  {name}.pem   - certificate (PEM)
+  {name}.key   - private key (PKCS#8 PEM)     [self-service rows only]
+  {name}.pfx   - certificate + private key    [self-service rows only]
+  {name}.req   - original PKCS#10 request (CSR)
+  {name}.inf   - request parameters (certreq INF format)
+  README.txt`,
+      note: { en: 'Consumes the same one-time escrow as /pfx (whichever is downloaded first wipes the key). Paste-CSR requests ship without key/pfx and need no password.',
+              zh: '与 /pfx 共享一次性语义（先下载者销毁托管密钥）。粘贴 CSR 模式的包不含 key/pfx，也无需密码。' },
+    }),
   R('POST', '/api/approvals/{id}/pgp', 'gApprovals', ['owner', 'operator', 'admin'], 'One-time download of an approved PGP key pair', '一次性下载已批准的 PGP 密钥对',
     { resp: `{
   "publicKeyAsc": "-----BEGIN PGP PUBLIC KEY BLOCK-----...",

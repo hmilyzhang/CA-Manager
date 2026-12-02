@@ -94,7 +94,7 @@ General conventions:
   2. **Verify compliance**: purpose matches the template, SAN domains belong to the requester's organization, no unusual wildcards or excessive validity. When in doubt, confirm with the requester through an out-of-band channel first.
   3. On approval click **Approve** — only now is the request actually submitted to the CA for issuing (for self-service requests, the staged private key is held encrypted with the requester's own passphrase, AES-256-GCM).
   4. For non-compliant requests click **Deny** with a reason; the staged key is destroyed immediately and the requester sees the result.
-  5. Remind the requester: once issued, they download the PFX from **Certificates** with a **one-time download** using the passphrase they set; the server-side staged key is destroyed after download.
+  5. Remind the requester: once issued, they download the PFX from **Certificates** with a **one-time download** using the passphrase they set; the server-side staged key is destroyed after download. The same dialog also offers a **ZIP deployment kit** (certificate cer/pem, key, PFX, the original CSR and a synthesized certreq INF) — it consumes the same one-time escrow; paste-CSR requests get a slimmed ZIP without key/PFX.
 - **Completion criteria**: the request shows approved/denied; an issued certificate is findable on **Certificates**.
 - **Cautions**: in CSR mode the private key stays on the requester's machine — PFX applies only to self-service mode. Never approve a SAN unrelated to the requester/their department.
 

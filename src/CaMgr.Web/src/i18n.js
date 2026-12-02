@@ -172,6 +172,8 @@ export const messages = {
       pgpOnce: '私钥文件受您申请时设置的密码保护。下载后服务器立即销毁暂存私钥，请妥善保管两个文件。', pgpDownloaded: '密钥已下载，暂存私钥已销毁',
       pfxOnce: '私钥以您申请时设置的密码加密。下载后服务器立即销毁暂存私钥，请妥善保管 PFX 文件。',
       pfxPwdPh: '申请时设置的 PFX 密码', pfxDownloaded: 'PFX 已下载，暂存私钥已销毁',
+      downloadZip: '下载 ZIP 包', zipDownloaded: 'ZIP 已下载，暂存私钥已销毁',
+      zipCsrNote: '粘贴 CSR 模式的申请：ZIP 内不含私钥（.key/.pfx），私钥在您本机；包含证书（cer/pem）、原始 CSR 与申请参数（inf）。',
       st_pending: '待审批', st_approved: '已批准', st_rejected: '已拒绝',
     },
     ldap: {
@@ -430,6 +432,8 @@ export const messages = {
       pgpOnce: 'The private key file is protected by the passphrase chosen at submission. The escrowed key is wiped immediately after this download.', pgpDownloaded: 'Key files downloaded; escrowed key wiped',
       pfxOnce: 'The private key is encrypted with the password chosen at submission. The escrowed key is wiped immediately after this download.',
       pfxPwdPh: 'PFX password chosen at submission', pfxDownloaded: 'PFX downloaded; escrowed key wiped',
+      downloadZip: 'Download ZIP', zipDownloaded: 'ZIP downloaded; escrowed key wiped',
+      zipCsrNote: 'Paste-CSR request: the ZIP contains no private key (.key/.pfx) - it stays on your machine; included are the certificate (cer/pem), the original CSR and the request parameters (inf).',
       st_pending: 'Pending', st_approved: 'Approved', st_rejected: 'Rejected',
     },
     ldap: {

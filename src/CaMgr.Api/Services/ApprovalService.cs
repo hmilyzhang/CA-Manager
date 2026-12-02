@@ -233,18 +233,27 @@ public sealed class ApprovalService(
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Builds the PFX for an approved self-service request and wipes the escrowed key.</summary>
-    public async Task<(byte[] pfx, string fileName)> BuildPfxAsync(int id, string caller, bool isOperator, string password)
+    private sealed record DownloadMaterial(ApprovalRequestEntity Row, byte[] CertDer, byte[]? Pkcs8);
+
+    /// <summary>Shared loader for the one-time downloads: guards, issued certificate and escrow
+    /// decryption. When requireEscrow is false, a row without escrowed key material (paste-CSR
+    /// requests) is allowed through with Pkcs8 = null instead of failing.</summary>
+    private async Task<DownloadMaterial> LoadForDownloadAsync(int id, string caller, bool isOperator, string password, bool requireEscrow)
     {
         await using var ctx = dbf.CreateDbContext();
-        var row = await ctx.ApprovalRequests.FirstOrDefaultAsync(a => a.Id == id)
+        var row = await ctx.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id)
             ?? throw new InvalidOperationException("审批记录不存在");
         if (!isOperator && row.Username != caller)
-            throw new InvalidOperationException("只能下载本人申请的 PFX");
+            throw new InvalidOperationException("只能下载本人申请的文件");
         if (row.Status != "approved" || row.RequestId is null)
             throw new InvalidOperationException("该申请尚未批准");
         if (row.KeyBlob is null)
-            throw new InvalidOperationException("私钥已提取或不存在（PFX 只能下载一次）");
+        {
+            if (!requireEscrow) return new DownloadMaterial(row, [], null);
+            throw new InvalidOperationException("私钥已提取或不存在（只能下载一次）");
+        }
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("请输入下载密码");
 
         // fetch the issued certificate from the CA database
         var certRow = await db.GetRowAsync(row.RequestId.Value, [DbCol.RawCertificate]);
@@ -255,11 +264,129 @@ public sealed class ApprovalService(
         byte[] pkcs8;
         try { pkcs8 = SelfServiceCertService.DecryptKeyBlob(row.KeyBlob, password); }
         catch (CryptographicException) { throw new InvalidOperationException("PFX 密码不正确"); }
+        return new DownloadMaterial(row, der, pkcs8);
+    }
 
-        var pfx = SelfServiceCertService.BuildPfxFromPkcs8(pkcs8, row.KeyAlgorithm, der, password);
-        row.KeyBlob = null; // one-time download
-        await ctx.SaveChangesAsync();
+    /// <summary>Wipes the escrowed key after a one-time download has been built successfully.</summary>
+    private async Task WipeEscrowAsync(int id)
+    {
+        await using var ctx = dbf.CreateDbContext();
+        var row = await ctx.ApprovalRequests.FirstOrDefaultAsync(a => a.Id == id);
+        if (row is not null && row.KeyBlob is not null)
+        {
+            row.KeyBlob = null;
+            await ctx.SaveChangesAsync();
+        }
+    }
+
+    /// <summary>Builds the PFX for an approved self-service request and wipes the escrowed key.</summary>
+    public async Task<(byte[] pfx, string fileName)> BuildPfxAsync(int id, string caller, bool isOperator, string password)
+    {
+        var (row, der, pkcs8) = await LoadForDownloadAsync(id, caller, isOperator, password, requireEscrow: true);
+        var pfx = SelfServiceCertService.BuildPfxFromPkcs8(pkcs8!, row.KeyAlgorithm, der, password);
+        await WipeEscrowAsync(id);
         return (pfx, $"{row.CommonName}.pfx");
+    }
+
+    /// <summary>Builds the one-time ZIP deployment kit for an approved request and wipes the escrow:
+    /// certificate (cer/pem), private key (key), PFX, the original CSR (req), a synthesized
+    /// certreq INF with the request parameters, and a README. Paste-CSR requests ship without
+    /// key/pfx - the private key never left the requester's machine.</summary>
+    public async Task<(byte[] zip, string fileName)> BuildKitAsync(int id, string caller, bool isOperator, string password)
+    {
+        var (row, der, pkcs8) = await LoadForDownloadAsync(id, caller, isOperator, password, requireEscrow: false);
+        // a self-service row whose escrow is already wiped must fail like the PFX endpoint -
+        // silently handing out a slimmed kit (no key/pfx) would look like a complete deployment package
+        if (row.Type == "self" && pkcs8 is null)
+            throw new InvalidOperationException("私钥已提取或不存在（只能下载一次）");
+        var baseName = System.Text.RegularExpressions.Regex.Replace(row.CommonName ?? $"approval-{id}", "[^A-Za-z0-9._-]", "-");
+        var hasKey = pkcs8 is not null;
+        var csrDer = TryDecodeCsr(row.CsrBase64);
+        var (sanAttr, subjectDn) = BuildInfSubjectFields(row, csrDer);
+
+        using var zipMs = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(zipMs, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            void AddText(string name, string content)
+            {
+                var e = archive.CreateEntry(name);
+                using var s = e.Open();
+                using var w = new StreamWriter(s, new System.Text.UTF8Encoding(false));
+                w.Write(content);
+            }
+            void AddBytes(string name, byte[] bytes)
+            {
+                var e = archive.CreateEntry(name);
+                using var s = e.Open();
+                s.Write(bytes, 0, bytes.Length);
+            }
+
+            AddBytes($"{baseName}.cer", der);
+            AddText($"{baseName}.pem", SelfServiceCertService.CertToPem(der));
+            if (hasKey)
+            {
+                AddText($"{baseName}.key", SelfServiceCertService.Pkcs8ToPem(pkcs8!));
+                AddBytes($"{baseName}.pfx", SelfServiceCertService.BuildPfxFromPkcs8(pkcs8!, row.KeyAlgorithm, der, password));
+            }
+            if (csrDer is { Length: > 0 })
+                AddText($"{baseName}.req", SelfServiceCertService.CsrToPem(csrDer));
+            AddText($"{baseName}.inf", SelfServiceCertService.BuildRequestInf(row.CommonName, sanAttr, row.KeyAlgorithm, row.Template, subjectDn));
+
+            var readme = new System.Text.StringBuilder();
+            readme.AppendLine($"CA-Manager certificate deployment kit - request #{row.RequestId} - {row.CommonName}");
+            readme.AppendLine();
+            readme.AppendLine($"{baseName}.cer  - certificate (DER)");
+            readme.AppendLine($"{baseName}.pem  - certificate (PEM)");
+            if (hasKey)
+            {
+                readme.AppendLine($"{baseName}.key  - private key (PKCS#8 PEM, protected by nothing but your file system - keep it safe)");
+                readme.AppendLine($"{baseName}.pfx  - certificate + private key (PKCS#12, password = the PFX password chosen at submission)");
+            }
+            else
+            {
+                readme.AppendLine($"(paste-CSR request: no .key/.pfx in this kit - the private key never left the requester's machine)");
+            }
+            if (csrDer is { Length: > 0 }) readme.AppendLine($"{baseName}.req  - original PKCS#10 certificate request (CSR)");
+            readme.AppendLine($"{baseName}.inf  - request parameters in certreq INF format (reference / renewal)");
+            readme.AppendLine();
+            readme.AppendLine("The server has destroyed its copy of the private key after this download - keep .key/.pfx safe.");
+            readme.AppendLine("服务器在本次下载后已销毁暂存私钥，请妥善保管 .key/.pfx 文件。");
+            readme.AppendLine();
+            readme.AppendLine("Windows (IIS): import the .pfx (Personal Information Exchange) into the machine store.");
+            readme.AppendLine("nginx / haproxy: cert = .pem, key = .key (both PEM encoded).");
+            AddText("README.txt", readme.ToString());
+        }
+        await WipeEscrowAsync(id);
+        return (zipMs.ToArray(), $"{baseName}-kit.zip");
+    }
+
+    private static byte[]? TryDecodeCsr(string? csrBase64)
+    {
+        if (string.IsNullOrWhiteSpace(csrBase64)) return null;
+        try
+        {
+            var der = Convert.FromBase64String(csrBase64.Trim());
+            return der.Length > 0 ? der : null;
+        }
+        catch (FormatException) { return null; }
+    }
+
+    /// <summary>INF subject fields: self-service rows know CN + SAN list; paste-CSR rows fall back
+    /// to parsing the stored CSR (subject DN), leaving the SAN line empty rather than guessing.</summary>
+    private (string sanAttr, string? subjectDn) BuildInfSubjectFields(ApprovalRequestEntity row, byte[]? csrDer)
+    {
+        if (row.Type == "self")
+        {
+            var sans = (row.SanCsv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return (SelfServiceCertService.BuildSanAttribute(row.CommonName, sans), null);
+        }
+        if (csrDer is { Length: > 0 })
+        {
+            var info = CryptoParse.ParseCsr(csrDer);
+            if (info is not null)
+                return ("", info.Subject);
+        }
+        return ("", null);
     }
 
     /// <summary>One-time download of the approved PGP key pair; wipes the escrowed private key.</summary>
