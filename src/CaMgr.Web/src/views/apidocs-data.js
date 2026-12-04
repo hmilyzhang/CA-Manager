@@ -108,6 +108,14 @@ export const FULL_REFERENCE = [
       note: { en: 'target=expired revokes every issued certificate past its expiry that was never revoked - no serials needed. A selected batch holds at most 2000 serials. Every certificate is audited individually.',
               zh: 'target=expired 一次吊销全部"已过期且未吊销"的证书，无需 serials。selected 模式单批最多 2000 个序列号。每张证书单独记录审计。' },
     }),
+  R('POST', '/api/certificates/{requestId:int}/kit', 'gCerts', ['owner', 'operator', 'admin'], 'ZIP deployment kit from the certificate detail page', '证书详情页的 ZIP 部署包',
+    {
+      body: `{
+  "password": "optional - the PFX password, only when a private-key escrow exists"
+}`,
+      note: { en: 'Contains cer/pem/req/inf/README. Operator/automation submissions retain an escrowed private key (DPAPI-encrypted on the server): with the submission PFX password the kit also includes .key and .pfx; the escrow is retained and the kit can be downloaded repeatedly. Paste-CSR requests have no key in the kit by definition.',
+              zh: '包含 cer/pem/req/inf/README。操作员/自动化提交的私钥托管保留在服务器（DPAPI 加密）：输入申请时的 PFX 密码即可附带 .key 与 .pfx；托管保留，可反复下载。粘贴 CSR 模式的包天然不含私钥。' },
+    }),
 
   // ---------- requests ----------
   R('GET', '/api/requests/queue', 'gRequests', ['operator', 'admin', 'auditor'], 'Pending / denied / failed request queues', '待颁发 / 已拒绝 / 失败 队列',

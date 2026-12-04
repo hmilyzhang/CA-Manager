@@ -40,6 +40,7 @@ public sealed class CertificateDetailDto : CertificateDto
     public string? Pem { get; set; }
     public CsrInfo? Csr { get; set; }
     public List<string> Chain { get; set; } = [];
+    public bool EscrowAvailable { get; set; }   // a retained private-key escrow exists for this request
 }
 
 public sealed class CertificateListResult
@@ -50,7 +51,7 @@ public sealed class CertificateListResult
 }
 
 /// <summary>Builds certificate/request DTOs from CA database rows.</summary>
-public sealed class CertificateService(CaDbService db, CaAdminService admin, ILogger<CertificateService> log)
+public sealed class CertificateService(CaDbService db, CaAdminService admin, KeyEscrowService escrow, ILogger<CertificateService> log)
 {
     private static readonly string[] ListColumns =
     [
@@ -273,6 +274,7 @@ public sealed class CertificateService(CaDbService db, CaAdminService admin, ILo
         if (csrDer is { Length: > 0 })
             dto.Csr = CryptoParse.ParseCsr(csrDer);
 
+        dto.EscrowAvailable = await escrow.ExistsAsync(requestId);
         return dto;
     }
 

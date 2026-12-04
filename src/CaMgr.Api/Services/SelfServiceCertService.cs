@@ -110,7 +110,9 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
         return "SAN:" + string.Join("&", parts);
     }
 
-    public async Task<SelfServiceResult> GenerateAndSubmitAsync(SelfServiceRequest req)
+    /// <summary>Generates the key pair, submits the request and (when issued) builds the immediate PFX.
+    /// The generated PKCS8 and CSR DER are handed back so callers can escrow the key.</summary>
+    public async Task<(SelfServiceResult Result, byte[] Pkcs8, byte[] CsrDer)> GenerateAndSubmitAsync(SelfServiceRequest req)
     {
         var (csrDer, pkcs8) = BuildCsr(req);
         var csrBase64 = Convert.ToBase64String(csrDer);
@@ -124,16 +126,77 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
             var password = GeneratePassword();
             var pfx = BuildPfxFromPkcs8(pkcs8, req.KeyAlgorithm, Convert.FromBase64String(submit.CertificateBase64!), password);
             var safeName = Sanitize(req.CommonName);
-            return new SelfServiceResult(submit.Disposition, submit.RequestId, "已颁发", submit.Message,
-                Convert.ToBase64String(pfx), password, null, null, $"{safeName}.pfx");
+            return (new SelfServiceResult(submit.Disposition, submit.RequestId, "已颁发", submit.Message,
+                Convert.ToBase64String(pfx), password, null, null, $"{safeName}.pfx"), pkcs8, csrDer);
         }
 
         // not issued immediately — hand back key + CSR so nothing is lost server-side
         var keyPem = PemWrap("PRIVATE KEY", Convert.ToBase64String(pkcs8));
         var csrPem = PemWrap("CERTIFICATE REQUEST", csrBase64);
-        return new SelfServiceResult(submit.Disposition, submit.RequestId,
+        return (new SelfServiceResult(submit.Disposition, submit.RequestId,
             submit.Disposition == 5 ? "已提交，等待审批" : "未颁发", submit.Message,
-            null, null, csrPem, keyPem, Sanitize(req.CommonName));
+            null, null, csrPem, keyPem, Sanitize(req.CommonName)), pkcs8, csrDer);
+    }
+
+    /// <summary>Assembles the ZIP deployment kit shared by the approvals flow and the certificate
+    /// detail page: certificate (cer/pem), original CSR (req), synthesized certreq INF, README and
+    /// - when the private key is available - the key (PKCS#8 PEM) and a PFX protected with pfxPassword.</summary>
+    public static byte[] BuildKitZip(string baseName, byte[] certDer, string keyAlgorithm, byte[]? csrDer,
+        byte[]? pkcs8, string? pfxPassword, string inf, string introLine, params (string label, string text)[] extraLines)
+    {
+        using var zipMs = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(zipMs, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            void AddText(string name, string content)
+            {
+                var e = archive.CreateEntry(name);
+                using var s = e.Open();
+                using var w = new StreamWriter(s, new System.Text.UTF8Encoding(false));
+                w.Write(content);
+            }
+            void AddBytes(string name, byte[] bytes)
+            {
+                var e = archive.CreateEntry(name);
+                using var s = e.Open();
+                s.Write(bytes, 0, bytes.Length);
+            }
+
+            AddBytes($"{baseName}.cer", certDer);
+            AddText($"{baseName}.pem", CertToPem(certDer));
+            if (pkcs8 is not null)
+            {
+                AddText($"{baseName}.key", Pkcs8ToPem(pkcs8));
+                AddBytes($"{baseName}.pfx", BuildPfxFromPkcs8(pkcs8, keyAlgorithm, certDer, pfxPassword!));
+            }
+            if (csrDer is { Length: > 0 })
+                AddText($"{baseName}.req", CsrToPem(csrDer));
+            AddText($"{baseName}.inf", inf);
+
+            var readme = new System.Text.StringBuilder();
+            readme.AppendLine(introLine);
+            readme.AppendLine();
+            readme.AppendLine($"{baseName}.cer  - certificate (DER)");
+            readme.AppendLine($"{baseName}.pem  - certificate (PEM)");
+            if (pkcs8 is not null)
+            {
+                readme.AppendLine($"{baseName}.key  - private key (PKCS#8 PEM, unencrypted - keep it safe)");
+                readme.AppendLine($"{baseName}.pfx  - certificate + private key (PKCS#12, password-protected)");
+            }
+            else
+            {
+                readme.AppendLine("(no private key in this kit - it never left the requester's machine, or none was escrowed)");
+                readme.AppendLine("（本包不含私钥——私钥从未离开申请方机器，或未托管）");
+            }
+            if (csrDer is { Length: > 0 }) readme.AppendLine($"{baseName}.req  - original PKCS#10 certificate request (CSR)");
+            readme.AppendLine($"{baseName}.inf  - request parameters in certreq INF format (reference / renewal)");
+            foreach (var (label, text) in extraLines)
+                readme.AppendLine($"{label}  - {text}");
+            readme.AppendLine();
+            readme.AppendLine("Windows (IIS): import the .pfx (Personal Information Exchange) into the machine store.");
+            readme.AppendLine("nginx / haproxy: cert = .pem, key = .key (both PEM encoded).");
+            AddText("README.txt", readme.ToString());
+        }
+        return zipMs.ToArray();
     }
 
     /// <summary>Builds a PFX from a stored PKCS8 key + issued certificate, encrypted with the given password.</summary>

@@ -17,6 +17,7 @@ public sealed class RequestsController(
     CaRequestService submitter,
     SelfServiceCertService selfService,
     ApprovalService approvals,
+    KeyEscrowService escrow,
     AuditService audit) : Controller
 {
     private string Ip => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
@@ -156,11 +157,13 @@ public sealed class RequestsController(
         }
         try
         {
-            var result = await selfService.GenerateAndSubmitAsync(req);
+            var (result, pkcs8, csrDer) = await selfService.GenerateAndSubmitAsync(req);
             await audit.LogAsync(AuditActions.Submit, "request", result.RequestId.ToString(),
                 $"self-service CN={req.CommonName} san={string.Join(",", req.San ?? [])} key={req.KeyAlgorithm} template={req.Template} -> {result.Disposition}",
                 User_, Ip,
                 success: result.Disposition is 3 or 4 or 5);
+            if (result.RequestId != 0)
+                await escrow.StoreAsync(result.RequestId, pkcs8, req.KeyAlgorithm, User_);   // persistent escrow (DPAPI at rest)
             return Ok(result);
         }
         catch (Exception ex)

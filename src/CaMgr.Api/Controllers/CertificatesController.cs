@@ -30,6 +30,7 @@ public sealed class CertificatesController(
     CaDbService db,
     CaAdminService admin,
     ApprovalService approvals,
+    KeyEscrowService escrow,
     AuditService audit) : Controller
 {
     private string Ip => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
@@ -68,6 +69,58 @@ public sealed class CertificatesController(
         var d = await certs.DetailAsync(requestId);
         return d is null ? NotFound(new { error = "请求不存在" }) : Ok(d);
     }
+
+    public record KitDownloadRequest(string? Password);
+
+    /// <summary>One-time-free ZIP deployment kit from the certificate detail page: certificate
+    /// (cer/pem), the original CSR (req), a synthesized certreq INF and a README. When a private
+    /// key escrow exists for the request (operator/automation submissions are retained), the kit
+    /// also includes the key (PKCS#8 PEM) and a PFX - the caller must supply the submission PFX
+    /// password to decrypt it; the escrow itself is retained and can be downloaded again.</summary>
+    [HttpPost("{requestId:int}/kit")]
+    public async Task<IActionResult> DownloadKit(int requestId, [FromBody] KitDownloadRequest req)
+    {
+        var scope = await OwnedScopeAsync();
+        if (scope is not null && !scope.Contains(requestId)) return Forbid();
+        var d = await certs.DetailAsync(requestId);
+        if (d?.RawDerBase64 is null) return NotFound(new { error = "该请求没有已颁发的证书" });
+        var der = Convert.FromBase64String(d.RawDerBase64);
+
+        byte[]? pkcs8 = null;
+        var keyAlgorithm = d.PublicKeyAlgorithm ?? "RSA";
+        if (await escrow.ExistsAsync(requestId))
+        {
+            if (string.IsNullOrWhiteSpace(req?.Password))
+                return BadRequest(new { error = "该证书托管了私钥，请输入申请时设置的 PFX 密码以打包私钥/PFX" });
+            try
+            {
+                (pkcs8, keyAlgorithm) = await escrow.GetAsync(requestId);
+            }
+            catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        var csrRow = await db.GetRowAsync(requestId, [DbCol.RawRequest]);
+        var csrDer = CaDbService.Bytes(csrRow, DbCol.RawRequest);
+
+        var inf = SelfServiceCertService.BuildRequestInf(
+            d.CommonName ?? $"cert-{requestId}",
+            SelfServiceCertService.BuildSanAttribute(d.CommonName ?? "", d.San ?? []),
+            keyAlgorithm,
+            d.Template,
+            d.Csr?.Subject);
+        var baseName = System.Text.RegularExpressions.Regex.Replace(
+            d.CommonName ?? $"cert-{requestId}", "[^A-Za-z0-9._-]", "-");
+        var intro = $"CA-Manager certificate deployment kit - request #{requestId} - {d.CommonName ?? d.Subject} (issued {d.NotBefore:yyyy-MM-dd})";
+        var zip = SelfServiceCertService.BuildKitZip(baseName, der, keyAlgorithm, csrDer,
+            pkcs8, req?.Password, inf, intro,
+            ("Key escrow", pkcs8 is not null
+                ? "retained on the server (DPAPI-encrypted) - the kit can be downloaded again"
+                : "none for this request"));
+        await audit.LogAsync("cert_kit", "certificate", requestId.ToString(), $"file={baseName}-kit.zip", User_, Ip);
+        return File(zip, "application/zip", $"{baseName}-kit.zip");
+    }
+
+
 
     [HttpGet("{requestId}/download")]
     public async Task<IActionResult> Download(int requestId, [FromQuery] string format = "cer")

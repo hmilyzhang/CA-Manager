@@ -79,6 +79,8 @@ export const messages = {
         pem: 'PEM', operations: '操作', dlCer: '下载 CER (DER)', dlPem: '下载 PEM',
         revokeHint: '吊销（在证书列表操作）', reqInfo: '请求信息', disposition: '处置状态',
         dispositionMsg: '处置消息', csr: 'CSR 解析', key: '密钥',
+        dlZip: '下载 ZIP 部署包', zipKitInfo: 'ZIP 包：证书（cer/pem）、原始 CSR（req）、申请参数（inf）与 README；托管了私钥的申请另含 .key 与 .pfx。',
+        zipPwdPh: '申请时设置的 PFX 密码（用于打包私钥）', zipDownloaded: 'ZIP 部署包已下载', escrowHint: '该申请托管了私钥（保留在服务器，可反复下载）；下载完整包需输入申请时设置的 PFX 密码。',
       },
     },
     expiring: {
@@ -199,6 +201,7 @@ export const messages = {
       x509: '证书', pgp: 'PGP 密钥', imported: '导入', all: '全部',
       type: '类型', owner: '责任人', assignedTo: '部署位置', daysLeft: '剩余天数',
       edit: '编辑', empty: '清单为空，可点"同步"从 CA 导入', sync: '同步 CA 证书',
+      pgpTitle: 'PGP 密钥详情', keyId: 'Key ID',
       st_active: '有效', st_expired: '已过期', st_revoked: '已吊销', st_retired: '已退役',
     },
     apidocs: {
@@ -339,6 +342,8 @@ export const messages = {
         pem: 'PEM', operations: 'Actions', dlCer: 'Download CER (DER)', dlPem: 'Download PEM',
         revokeHint: 'Revoke (from certificate list)', reqInfo: 'Request Info', disposition: 'Disposition',
         dispositionMsg: 'Disposition Message', csr: 'CSR Parsed', key: 'Key',
+        dlZip: 'Download ZIP kit', zipKitInfo: 'ZIP kit: certificate (cer/pem), the original CSR (req), request parameters (inf) and a README; escrowed requests also include the .key and .pfx.',
+        zipPwdPh: 'PFX password chosen at submission (used to include the private key)', zipDownloaded: 'ZIP kit downloaded', escrowHint: 'A private-key escrow exists for this request (retained on the server, downloadable repeatedly); the full kit needs the PFX password chosen at submission.',
       },
     },
     expiring: {
@@ -459,6 +464,7 @@ export const messages = {
       x509: 'Certificate', pgp: 'PGP Key', imported: 'Imported', all: 'All',
       type: 'Type', owner: 'Owner', assignedTo: 'Assigned To', daysLeft: 'Days left',
       edit: 'Edit', empty: 'Inventory empty - use Sync to import from the CA', sync: 'Sync CA certificates',
+      pgpTitle: 'PGP key details', keyId: 'Key ID',
       st_active: 'Active', st_expired: 'Expired', st_revoked: 'Revoked', st_retired: 'Retired',
     },
     apidocs: {

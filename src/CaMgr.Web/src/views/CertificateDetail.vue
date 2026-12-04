@@ -55,8 +55,11 @@
           <div style="display: flex; flex-direction: column; gap: 10px">
             <el-button type="primary" plain :disabled="!cert.hasCertificate" @click="dl('cer')">{{ $t('certs.detail.dlCer') }}</el-button>
             <el-button type="primary" plain :disabled="!cert.hasCertificate" @click="dl('pem')">{{ $t('certs.detail.dlPem') }}</el-button>
+            <el-button type="warning" plain :disabled="!cert.hasCertificate" :loading="kitDownloading" @click="openKit">{{ $t('certs.detail.dlZip') }}</el-button>
             <el-button v-if="cert.status === 'issued'" type="danger" plain @click="$router.push('/certificates')">{{ $t('certs.detail.revokeHint') }}</el-button>
           </div>
+          <el-alert v-if="cert.escrowAvailable" type="info" :closable="false" style="margin-top: 10px"
+            :title="$t('certs.detail.escrowHint')" />
         </el-card>
 
         <el-card shadow="never" style="margin-top: 14px">
@@ -82,6 +85,19 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <el-dialog v-model="kitDlg" :title="$t('certs.detail.dlZip')" width="440">
+      <el-alert type="info" :closable="false" style="margin-bottom: 12px" :title="$t('certs.detail.zipKitInfo')" />
+      <el-form v-if="cert?.escrowAvailable" label-width="110px">
+        <el-form-item :label="$t('pgp.passphrase')">
+          <el-input v-model="kitPassword" type="password" show-password :placeholder="$t('certs.detail.zipPwdPh')" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="kitDlg = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="warning" :loading="kitDownloading" @click="doDownloadKit">{{ $t('certs.detail.dlZip') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -113,6 +129,44 @@ const fmt = (d) => fmtDate(d)
 
 function dl(format) {
   api.download(`/api/certificates/${route.params.id}/download?format=${format}`, `cert-${route.params.id}.${format}`)
+}
+
+// ---- ZIP deployment kit ----
+const kitDlg = ref(false)
+const kitPassword = ref('')
+const kitDownloading = ref(false)
+
+function openKit() {
+  kitPassword.value = ''
+  kitDlg.value = true
+}
+
+async function doDownloadKit() {
+  if (cert.value?.escrowAvailable && !kitPassword.value) return ElMessage.warning(t('certs.detail.zipPwdPh'))
+  kitDownloading.value = true
+  try {
+    const resp = await fetch(`/api/certificates/${route.params.id}/kit`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: kitPassword.value || null }),
+    })
+    if (!resp.ok) {
+      const d = await resp.json().catch(() => ({}))
+      throw new Error(d.error || `HTTP ${resp.status}`)
+    }
+    const blob = await resp.blob()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = (cert.value.commonName || `cert-${route.params.id}`) + '-kit.zip'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    kitDlg.value = false
+    ElMessage.success(t('certs.detail.zipDownloaded'))
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    kitDownloading.value = false
+  }
 }
 
 onMounted(async () => {

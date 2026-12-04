@@ -27,6 +27,7 @@ public sealed class AutomationController(
     SelfServiceCertService selfService,
     CertificateService certs,
     CaDbService db,
+    KeyEscrowService escrow,
     AuditService audit) : Controller
 {
     private string Caller => User.Identity?.Name ?? "";
@@ -40,7 +41,9 @@ public sealed class AutomationController(
         var (vRes, vErr) = selfService.Validate(svcReq, requirePfxPassword: true);
         if (vErr.Length > 0) return BadRequest(new { error = vErr });
 
-        var result = await selfService.GenerateAndSubmitAsync(svcReq);
+        var (result, pkcs8, _) = await selfService.GenerateAndSubmitAsync(svcReq);
+        if (result.RequestId != 0)
+            await escrow.StoreAsync(result.RequestId, pkcs8, req.KeyAlgorithm, Caller);   // persistent escrow (DPAPI at rest)
         await audit.LogAsync("api_request", "automation", result.RequestId.ToString(),
             $"cn={req.CommonName} san={string.Join(",", req.San ?? [])} algo={req.KeyAlgorithm} template={req.Template} -> {result.Disposition}", Caller, Ip,
             success: result.Disposition is 3 or 4 or 5);
@@ -98,7 +101,9 @@ public sealed class AutomationController(
         else if (cert.GetECDsaPublicKey() is not null) keyAlgorithm = "ECDSA_P256";
 
         var request = new SelfServiceRequest(cn, sans, keyAlgorithm, template, req.PfxPassword);
-        var result = await selfService.GenerateAndSubmitAsync(request);
+        var (result, pkcs8, _) = await selfService.GenerateAndSubmitAsync(request);
+        if (result.RequestId != 0)
+            await escrow.StoreAsync(result.RequestId, pkcs8, keyAlgorithm, Caller);   // persistent escrow (DPAPI at rest)
 
         await audit.LogAsync("api_renew", "automation", result.RequestId.ToString(),
             $"renew of serial={serial} cn={cn} template={template} -> {result.Disposition}", Caller, Ip,

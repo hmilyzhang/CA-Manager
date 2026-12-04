@@ -123,6 +123,7 @@ builder.Services.AddSingleton<ApprovalService>();
 builder.Services.AddSingleton<PgpService>();
 builder.Services.AddSingleton<ApiTokenService>();
 builder.Services.AddSingleton<InventoryService>();
+builder.Services.AddSingleton<KeyEscrowService>();
 builder.Services.AddSingleton<OcspService>();
 builder.Services.AddHostedService<NotifyBackgroundService>();
 
@@ -227,6 +228,15 @@ using (var scope = app.Services.CreateScope())
             "UpdatedAt" TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_InventoryItems_ItemType_Identifier" ON "InventoryItems" ("ItemType", "Identifier");
+        CREATE TABLE IF NOT EXISTS "CertKeyEscrow" (
+            "Id" INTEGER NOT NULL CONSTRAINT "pk_CertKeyEscrow" PRIMARY KEY AUTOINCREMENT,
+            "RequestId" INTEGER NOT NULL,
+            "KeyBlob" BLOB NOT NULL,
+            "KeyAlgorithm" TEXT NOT NULL DEFAULT '',
+            "CreatedBy" TEXT NOT NULL DEFAULT '',
+            "CreatedAt" TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_CertKeyEscrow_RequestId" ON "CertKeyEscrow" ("RequestId");
         """);
     var auth = scope.ServiceProvider.GetRequiredService<AuthService>();
     await auth.SeedAdminAsync();

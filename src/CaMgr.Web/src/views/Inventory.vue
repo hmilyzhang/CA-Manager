@@ -81,6 +81,26 @@
         <el-button type="primary" :loading="saving" @click="saveEdit">{{ $t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="pgpDlg" :title="$t('inventory.pgpTitle')" width="560">
+      <el-descriptions v-if="pgpDetail" :column="1" border size="small">
+        <el-descriptions-item :label="$t('common.subject')"><span class="mono">{{ pgpDetail.userId || '—' }}</span></el-descriptions-item>
+        <el-descriptions-item :label="$t('inventory.keyId')"><span class="mono">{{ pgpDetail.keyId || '—' }}</span></el-descriptions-item>
+        <el-descriptions-item :label="$t('pgp.fingerprint')"><span class="mono" style="font-size:12px">{{ pgpDetail.fingerprint || '—' }}</span></el-descriptions-item>
+        <el-descriptions-item :label="$t('pgp.algo')">{{ pgpDetail.algorithm || '—' }}</el-descriptions-item>
+        <el-descriptions-item :label="$t('common.validity')">{{ fmt(pgpDetail.createdAt) }} ~ {{ fmt(pgpDetail.expiresAt) }}</el-descriptions-item>
+        <el-descriptions-item :label="$t('inventory.status')">
+          <el-tag size="small" :type="{ active: 'success', revoked: 'danger', lost: 'warning', compromised: 'danger' }[pgpDetail.status] || 'info'">
+            {{ pgpDetail.status }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('inventory.owner')">{{ pgpDetail.username || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="pgpDetail.notes" :label="$t('common.detail')">{{ pgpDetail.notes }}</el-descriptions-item>
+      </el-descriptions>
+      <template #footer>
+        <el-button @click="pgpDlg = false">{{ $t('common.back') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -102,6 +122,8 @@ const editDlg = ref(false)
 const editRow = ref(null)
 const editForm = ref({ owner: '', assignedTo: '', notes: '', status: 'active' })
 const saving = ref(false)
+const pgpDlg = ref(false)
+const pgpDetail = ref(null)
 
 const canSync = computed(() => roleAtLeast(store.user?.role, 'Operator'))
 const canEdit = (row) => roleAtLeast(store.user?.role, 'Operator') || row.own
@@ -134,7 +156,26 @@ async function reload(reset) {
 
 function onPage(p) { page.value = p; reload(false) }
 
+// ---- PGP detail dialog ----
+
+async function openPgpDetail(row) {
+  pgpDetail.value = null
+  pgpDlg.value = true
+  try {
+    const recs = await api.get('/api/pgprecords')
+    pgpDetail.value = recs.find(r => r.id === row.refId) || {
+      userId: row.subject, fingerprint: row.identifier, keyId: '—',
+      algorithm: '—', createdAt: null, expiresAt: row.expiresAt,
+      status: row.status, notes: row.notes, username: row.owner,
+    }
+  } catch (e) {
+    ElMessage.error(e.message)
+    pgpDlg.value = false
+  }
+}
+
 function onRowClick(row) {
+  if (row.itemType === 'pgp') return openPgpDetail(row)
   if (!canEdit(row)) return
   editRow.value = row
   editForm.value = { owner: row.owner, assignedTo: row.assignedTo, notes: row.notes, status: row.status }
