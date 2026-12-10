@@ -82,6 +82,10 @@ See `scripts/api-example.ps1` in the repository for a complete Windows example
 feature with the roles allowed to call it, query parameters, request bodies and
 response examples — and carries copy-paste examples for curl / PHP / Java / PowerShell.
 
+For **nginx** servers, `scripts/nginx-cert-automation.sh` + the
+[nginx automation guide](nginx-automation.md) automate request → deploy →
+zero-downtime reload → scheduled renewal end to end.
+
 Access rules:
 
 - The three automation endpoints issue immediately, so they answer **403 to Viewer and Auditor sessions**; they accept an API token or an Operator/Admin session

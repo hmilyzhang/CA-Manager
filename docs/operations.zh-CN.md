@@ -78,6 +78,8 @@ Web 服务器可通过 REST API 免浏览器登录自动申请/更换证书。
 
 完整 Windows 示例（申请 + 导入 `LocalMachine\My`）见仓库 `scripts/api-example.ps1`。内置 **API 文档**页（`/apidocs`）提供**全部 REST 端点**的功能分组参考（含可调用的角色、查询参数、请求体与响应示例）及可直接复制的 curl / PHP / Java / PowerShell 示例。
 
+**nginx 服务器**：`scripts/nginx-cert-automation.sh` 配合 [nginx 自动化指南](nginx-automation.zh-CN.md) 可端到端自动化"申请 → 部署 → 零停机重载 → 定时续期"。
+
 访问规则：
 
 - 三个自动化端点是即时颁发的，因此对 **Viewer 和 Auditor 会话返回 403**；只接受 API Token 或操作员/管理员会话
