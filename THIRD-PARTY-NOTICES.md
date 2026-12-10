@@ -1,6 +1,6 @@
 # Third-Party Software / 第三方开源组件
 
-CA-Manager v1.8.3 uses the following open-source components.
+CA-Manager v1.8.4 uses the following open-source components.
 本系统使用了以下开源组件，感谢这些项目的作者。
 
 ## Backend (.NET 10) — 后端
@@ -14,7 +14,8 @@ CA-Manager v1.8.3 uses the following open-source components.
 | Microsoft.Extensions.Hosting.WindowsServices | 10.0.12 | MIT | Windows service hosting |
 | Microsoft.Extensions.Identity.Core | 10.0.12 | MIT | Password hashing (PBKDF2) |
 | System.DirectoryServices.Protocols | 10.0.12 | MIT | LDAP authentication |
-| System.Security.Cryptography.Pkcs | 10.0.1 | MIT | PKCS support (transitive) |
+| System.Security.Cryptography.Pkcs | 11.0.0 | MIT | PKCS support (transitive) |
+| System.Security.Cryptography.ProtectedData | 11.0.0 | MIT | DPAPI encryption for the retained key escrow |
 
 Runtime: .NET 10 runtime (self-contained deployment). Frontend assets are served by
 ASP.NET Core Kestrel (Apache-2.0).
