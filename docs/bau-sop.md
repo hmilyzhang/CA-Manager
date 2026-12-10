@@ -11,7 +11,7 @@
 |------|---------|
 | Document version | v1.1 |
 | Effective date | 2026-11-23 |
-| Applies to | CA-Manager v1.8.3 (web management system for AD CS certificate services) |
+| Applies to | CA-Manager v1.8.4 (web management system for AD CS certificate services) |
 | Review cycle | Every 6 months; within 2 weeks after any major system upgrade |
 | Author / Reviewer / Approver | [Name / Date] |
 
