@@ -45,6 +45,8 @@ public sealed class TemplatesController(
                 validityPeriod = ad?.ValidityPeriod,
                 purpose = ad?.EnhancedKeyUsage,
                 enrollmentGroups = ad?.EnrollPermission,
+                keyAlgorithm = ad?.KeyAlgorithm,
+                pqcCapable = ad?.PqcCapable ?? false,
             };
         }));
     }
@@ -93,7 +95,7 @@ public sealed class TemplatesController(
 }
 
 /// <summary>Reads certificate template objects from AD configuration partition (best effort).</summary>
-public sealed record AdTemplateInfo(string? DisplayName, string? ValidityPeriod, string? EnhancedKeyUsage, string? EnrollPermission);
+public sealed record AdTemplateInfo(string? DisplayName, string? ValidityPeriod, string? EnhancedKeyUsage, string? EnrollPermission, string? KeyAlgorithm = null, bool PqcCapable = false);
 
 public static class AdTemplateReader
 {
@@ -119,7 +121,7 @@ public static class AdTemplateReader
             var filter = $"(|{string.Concat(templateNames.Select(n => $"(cn={Escape(n)})"))})";
 
             var search = new SearchRequest(baseDn, filter, System.DirectoryServices.Protocols.SearchScope.Subtree,
-                ["cn", "displayName", "pKIExpirationPeriod", "pKIOverlapPeriod", "pKIExtendedKeyUsage"]);
+                ["cn", "displayName", "pKIExpirationPeriod", "pKIOverlapPeriod", "pKIExtendedKeyUsage", "pKIDefaultCSPs"]);
             var response = (SearchResponse)conn.SendRequest(search);
             foreach (SearchResultEntry entry in response.Entries)
             {
@@ -146,11 +148,23 @@ public static class AdTemplateReader
                     .ToList();
                 var ekuText = ekus.Count == 0 ? null : string.Join("; ", ekus);
 
+                // crypto providers (pKIDefaultCSPs): CNG templates name the provider, e.g.
+                // "ML-DSA:65#Microsoft Software Key Storage Provider" for post-quantum ML-DSA
+                var providers = (entry.Attributes["pKIDefaultCSPs"]?.OfType<string>() ?? Enumerable.Empty<string>())
+                    .Select(v => v.Contains(',') ? v[(v.IndexOf(',') + 1)..].Trim() : v.Trim())
+                    .Where(v => v.Length > 0)
+                    .ToList();
+                var keyAlgorithm = providers.FirstOrDefault(p => p.StartsWith("ML-DSA:", StringComparison.OrdinalIgnoreCase))
+                                ?? providers.FirstOrDefault();
+                var pqcCapable = providers.Any(p => p.StartsWith("ML-DSA:", StringComparison.OrdinalIgnoreCase));
+
                 result[cn] = new AdTemplateInfo(
                     entry.Attributes["displayName"]?[0]?.ToString(),
                     validity,
                     ekuText,
-                    null); // enrollment ACL extraction deferred — needs ntSecurityDescriptor parsing
+                    null, // enrollment ACL extraction deferred — needs ntSecurityDescriptor parsing
+                    keyAlgorithm,
+                    pqcCapable);
             }
         }
         catch

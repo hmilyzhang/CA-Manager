@@ -10,6 +10,11 @@
         <template #default="{ row }"><span class="mono" style="font-size: 12px">{{ row.oid }}</span></template>
       </el-table-column>
       <el-table-column prop="validityPeriod" :label="$t('common.validity')" width="110" />
+      <el-table-column :label="$t('templates.keyAlgorithm')" width="160" show-overflow-tooltip>
+        <template #default="{ row }">
+          <template v-if="row.pqcCapable"><el-tag size="small" type="success">ML-DSA</el-tag>&nbsp;</template>{{ row.keyAlgorithm || '—' }}
+        </template>
+      </el-table-column>
       <el-table-column prop="purpose" :label="$t('common.purpose')" min-width="180" show-overflow-tooltip />
       <el-table-column v-if="isAdmin" :label="$t('common.action')" width="110">
         <template #default="{ row }">

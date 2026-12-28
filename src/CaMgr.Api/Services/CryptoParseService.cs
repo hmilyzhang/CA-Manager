@@ -190,6 +190,9 @@ public static class CryptoParse
                     Org.BouncyCastle.Crypto.Parameters.RsaKeyParameters rk => rk.Modulus.BitLength,
                     Org.BouncyCastle.Crypto.Parameters.ECPublicKeyParameters ek => ek.Q.Curve.FieldSize,
                     Org.BouncyCastle.Crypto.Parameters.DsaPublicKeyParameters dk => dk.Parameters?.P?.BitLength,
+                    // note: ML-DSA SPKIs (PQC) are not matched here - BC 2.7.0 exposes the
+                    // primitives but the parameter types are not publicly resolvable in the
+                    // CSR path; the key-size column shows "-" for PQC keys (graceful)
                     _ => null
                 };
             }
@@ -220,6 +223,10 @@ public static class CryptoParse
         "1.2.840.10045.4.3.2" => "SHA256withECDSA",
         "1.2.840.10045.4.3.3" => "SHA384withECDSA",
         "1.2.840.10045.4.3.4" => "SHA512withECDSA",
+        // FIPS 204 ML-DSA pure signatures
+        "2.16.840.1.101.3.4.3.17" => "ML-DSA-44",
+        "2.16.840.1.101.3.4.3.18" => "ML-DSA-65",
+        "2.16.840.1.101.3.4.3.19" => "ML-DSA-87",
         _ => oid
     };
 

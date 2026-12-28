@@ -30,7 +30,12 @@
                     <el-option value="RSA2048" label="RSA 2048" />
                     <el-option value="RSA4096" label="RSA 4096" />
                     <el-option value="ECDSA_P256" label="ECDSA P-256" />
+                    <el-option value="MLDSA44" :label="$t('newReq.mldsa44')" />
+                    <el-option value="MLDSA65" :label="$t('newReq.mldsa65')" />
+                    <el-option value="MLDSA87" :label="$t('newReq.mldsa87')" />
                   </el-select>
+                  <el-alert v-if="['MLDSA44','MLDSA65','MLDSA87'].includes(form.keyAlgorithm)" type="info"
+                    :closable="false" style="margin-top: 6px" :title="$t('newReq.mldsaNote')" />
                 </el-form-item>
                 <el-form-item :label="$t('newReq.template')">
                   <el-select v-if="templates.length" v-model="form.template" filterable :placeholder="$t('newReq.selectTemplate')" style="width: 320px">

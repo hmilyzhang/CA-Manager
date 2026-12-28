@@ -405,7 +405,7 @@ export const AUTOMATION_FIELDS = {
   request: [
     { name: 'commonName', en: 'CN of the certificate (required)', zh: '证书通用名称 CN（必填）' },
     { name: 'san', en: 'extra DNS names / IPs (optional; CN is always included)', zh: '附加域名 / IP（可选；CN 始终包含在内）' },
-    { name: 'keyAlgorithm', en: 'RSA2048 | RSA4096 | ECDSA_P256 (required)', zh: 'RSA2048 | RSA4096 | ECDSA_P256（必填）' },
+    { name: 'keyAlgorithm', en: 'RSA2048 | RSA4096 | ECDSA_P256 | MLDSA44 | MLDSA65 | MLDSA87 (ML-DSA = FIPS 204 post-quantum; requires an ML-DSA CA template)', zh: 'RSA2048 | RSA4096 | ECDSA_P256 | MLDSA44 | MLDSA65 | MLDSA87（ML-DSA = FIPS 204 后量子；需 ML-DSA CA 模板）' },
     { name: 'template', en: 'CA template name, e.g. WebServer (required; ignored by stand-alone CAs)', zh: 'CA 模板名，如 WebServer（必填；独立 CA 忽略）' },
     { name: 'pfxPassword', en: 'protects the returned PFX (min 8 chars, required)', zh: '保护返回的 PFX（至少 8 位，必填）' },
     { name: 'issued', en: 'true = the PFX is present in pfxBase64', zh: 'true = pfxBase64 中包含 PFX' },

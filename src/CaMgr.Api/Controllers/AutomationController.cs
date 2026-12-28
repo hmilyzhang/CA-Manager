@@ -95,10 +95,17 @@ public sealed class AutomationController(
         }
         sans = sans.Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !string.Equals(x, cn, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        var keyAlgorithm = "RSA2048";
-        var rsa = cert.GetRSAPublicKey();
-        if (rsa is not null) keyAlgorithm = rsa.KeySize >= 4096 ? "RSA4096" : "RSA2048";
-        else if (cert.GetECDsaPublicKey() is not null) keyAlgorithm = "ECDSA_P256";
+        // re-key with the same algorithm family - ML-DSA certs renew as ML-DSA, not RSA
+        var keyAlgorithm = cert.PublicKey.Oid?.Value switch
+        {
+            // ML-DSA OIDs: 2.16.840.1.101.3.4.3.17/18/19 = ML-DSA-44/65/87
+            "2.16.840.1.101.3.4.3.17" => "MLDSA44",
+            "2.16.840.1.101.3.4.3.18" => "MLDSA65",
+            "2.16.840.1.101.3.4.3.19" => "MLDSA87",
+            _ => null,
+        } ?? (cert.GetECDsaPublicKey() is not null
+            ? "ECDSA_P256"
+            : (cert.GetRSAPublicKey()?.KeySize ?? 2048) >= 4096 ? "RSA4096" : "RSA2048");
 
         var request = new SelfServiceRequest(cn, sans, keyAlgorithm, template, req.PfxPassword);
         var (result, pkcs8, _) = await selfService.GenerateAndSubmitAsync(request);

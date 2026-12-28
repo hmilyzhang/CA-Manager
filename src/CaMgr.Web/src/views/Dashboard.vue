@@ -59,6 +59,29 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <el-card v-if="pqcVisible" shadow="never" style="margin-top: 14px">
+      <template #header>{{ $t('dashboard.pqc.title') }}</template>
+      <el-descriptions :column="1" border size="small">
+        <el-descriptions-item :label="$t('dashboard.pqc.symmetric')">
+          <el-tag size="small" type="success">AES-256 / SHA-384+</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('dashboard.pqc.tls')">
+          <el-tag size="small" type="info">ML-KEM-768 (TLS 1.3, OS)</el-tag>
+          <span style="color:#909399;font-size:12px;margin-left:8px">{{ $t('dashboard.pqc.tlsNote') }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('dashboard.pqc.mldsa')">
+          <el-tag size="small" :type="pqcTemplates.length ? 'success' : 'warning'">
+            {{ pqcTemplates.length }} / {{ templates.length }}
+          </el-tag>
+          <span v-if="pqcTemplates.length" class="mono" style="font-size:12px;margin-left:8px">{{ pqcTemplates.join(', ') }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item :label="$t('dashboard.pqc.pgp')">
+          <el-tag size="small" type="warning">{{ $t('dashboard.pqc.pgpStatus') }}</el-tag>
+        </el-descriptions-item>
+      </el-descriptions>
+      <div style="color:#909399;font-size:12px;margin-top:10px;line-height:1.7">{{ $t('dashboard.pqc.note') }}</div>
+    </el-card>
   </div>
 </template>
 
@@ -68,6 +91,7 @@ import { useI18n } from 'vue-i18n'
 import * as echarts from 'echarts'
 import { api } from '../api.js'
 import { curLang, periodLabel } from '../i18n.js'
+import { store, roleAtLeast } from '../store.js'
 
 const { t } = useI18n()
 const data = ref({ alive: false, totals: {}, trend: [], recentAudit: [] })
@@ -114,7 +138,15 @@ onMounted(async () => {
   ])
   data.value = d
   ca.value = c
+  if (pqcVisible.value) {
+    templates.value = await api.get('/api/templates').catch(() => [])
+  }
   await nextTick()
   renderChart()
 })
+
+// ---- PQC readiness (admin) ----
+const templates = ref([])
+const pqcVisible = computed(() => roleAtLeast(store.user?.role, 'Admin'))
+const pqcTemplates = computed(() => templates.value.filter(t => t.pqcCapable).map(t => t.name))
 </script>

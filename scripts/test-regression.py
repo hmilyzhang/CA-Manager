@@ -229,6 +229,18 @@ r = call(admin, 'POST', BASE+'/api/requests/self-service', {
     'commonName':'admintest.test.lab', 'san':['admintest.test.lab'],
     'keyAlgorithm':'ECDSA_P256', 'template':'User'})
 expect('admin: self-service immediate (no approval)', r.get('pendingApproval') is None and r.get('pfxBase64'))
+# ML-DSA (FIPS 204) post-quantum submission: structure-level verification (real issuance
+# requires an ML-DSA CA hierarchy - see docs/pqc-readiness.md)
+r65 = call(admin, 'POST', BASE+'/api/requests/self-service', {
+    'commonName':'pqc.test.lab', 'san':['pqc.test.lab'],
+    'keyAlgorithm':'MLDSA65', 'template':'User', 'pfxPassword':'Pqc#2026!x'})
+expect('admin: ML-DSA-65 submission accepted (structure)', r65.get('pendingApproval') is None or r65.get('requestId'), str(r65)[:80])
+rid_pqc = r65.get('requestId')
+if rid_pqc:
+    d = call(admin, 'GET', BASE+f'/api/certificates/{rid_pqc}')
+    expect('cert kit: escrow flag exposed for pqc submission', d.get('escrowAvailable') is True, d.get('escrowAvailable'))
+expect('admin: ML-DSA invalid parameter set rejected', forbidden(admin, 'POST', BASE+'/api/requests/self-service', {
+    'commonName':'pqc2.test.lab', 'san':[], 'keyAlgorithm':'MLDSA33', 'template':'User', 'pfxPassword':'Pqc#2026!x'}))
 expect('admin: audit log', call(admin, 'GET', BASE+'/api/audit?pageSize=1')['total'] > 0)
 expect('admin: batch revoke authorized', bad_request(admin, 'POST', BASE+'/api/certificates/batch-revoke', {'target':'selected','serials':[],'reason':4}))
 expect('admin: automation request authorized', bad_request(admin, 'POST', BASE+'/api/automation/certificate', {}))

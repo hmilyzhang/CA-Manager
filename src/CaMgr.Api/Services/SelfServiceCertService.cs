@@ -39,8 +39,10 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
         if (!IsValidHost(req.CommonName))
             return (null!, $"通用名称无效: {req.CommonName}");
         // template is optional: stand-alone CAs have no templates (attribute is ignored by the CA)
-        if (req.KeyAlgorithm is not ("RSA2048" or "RSA4096" or "ECDSA_P256"))
+        if (req.KeyAlgorithm is not ("RSA2048" or "RSA4096" or "ECDSA_P256" or "MLDSA44" or "MLDSA65" or "MLDSA87"))
             return (null!, "密钥算法无效");
+        if (req.KeyAlgorithm.StartsWith("MLDSA", StringComparison.Ordinal) && !MLDsa.IsSupported)
+            return (null!, "当前系统不支持 ML-DSA（需要 Windows Server 2025 + 最新安全更新，或 OpenSSL 3.5+ 的 Linux）");
         if (requirePfxPassword && (string.IsNullOrWhiteSpace(req.PfxPassword) || req.PfxPassword.Length < 8))
             return (null!, "请设置 PFX 密码（至少 8 位），审批通过后凭此密码下载 PFX");
 
@@ -63,9 +65,41 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
             !l.StartsWith('-') && !l.EndsWith('-'));
     }
 
+    /// <summary>ML-DSA parameter-set mapping for the MLDSA44/65/87 key algorithm strings.</summary>
+    private static MLDsaAlgorithm? MLDsaAlg(string keyAlgorithm) => keyAlgorithm switch
+    {
+        "MLDSA44" => MLDsaAlgorithm.MLDsa44,
+        "MLDSA65" => MLDsaAlgorithm.MLDsa65,
+        "MLDSA87" => MLDsaAlgorithm.MLDsa87,
+        _ => null,
+    };
+
     /// <summary>Generates the key pair + CSR. Returns the CSR DER and the PKCS8 private key.</summary>
     public (byte[] CsrDer, byte[] Pkcs8Key) BuildCsr(SelfServiceRequest req)
     {
+        var subject = new X500DistinguishedName($"CN={req.CommonName}", X500DistinguishedNameFlags.UseCommas);
+        var sanBuilder = new SubjectAlternativeNameBuilder();
+        sanBuilder.AddDnsName(req.CommonName);
+        foreach (var s in (req.San ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (IPAddress.TryParse(s, out var ip)) sanBuilder.AddIpAddress(ip);
+            else sanBuilder.AddDnsName(s);
+        }
+        var eku = new OidCollection { new Oid("1.3.6.1.5.5.7.3.1"), new Oid("1.3.6.1.5.5.7.3.2") };
+
+        // ---- ML-DSA (FIPS 204) post-quantum branch: pure signatures, no external hash ----
+        if (MLDsaAlg(req.KeyAlgorithm) is { } mldsaAlg)
+        {
+            using var mldsa = MLDsa.GenerateKey(mldsaAlg);
+            var mldsaReq = new CertificateRequest(subject, mldsa);
+            mldsaReq.CertificateExtensions.Add(sanBuilder.Build());
+            mldsaReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+            // ML-DSA templates require signature-only key usage (no key encipherment/agreement)
+            mldsaReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, false));
+            mldsaReq.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(eku, false));
+            return (mldsaReq.CreateSigningRequest(), mldsa.ExportPkcs8PrivateKey());
+        }
+
         using RSA? rsa = req.KeyAlgorithm switch
         {
             "RSA2048" => RSA.Create(2048),
@@ -74,23 +108,14 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
         };
         using ECDsa? ecdsa = req.KeyAlgorithm == "ECDSA_P256" ? ECDsa.Create(ECCurve.NamedCurves.nistP256) : null;
 
-        var subject = new X500DistinguishedName($"CN={req.CommonName}", X500DistinguishedNameFlags.UseCommas);
         CertificateRequest certReq = rsa is not null
             ? new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
             : new CertificateRequest(subject, ecdsa!, HashAlgorithmName.SHA256);
 
-        var sanBuilder = new SubjectAlternativeNameBuilder();
-        sanBuilder.AddDnsName(req.CommonName);
-        foreach (var s in (req.San ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (IPAddress.TryParse(s, out var ip)) sanBuilder.AddIpAddress(ip);
-            else sanBuilder.AddDnsName(s);
-        }
         certReq.CertificateExtensions.Add(sanBuilder.Build());
         certReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
         certReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
         // Server Auth + Client Auth EKU — standard for web servers / load balancers
-        var eku = new OidCollection { new Oid("1.3.6.1.5.5.7.3.1"), new Oid("1.3.6.1.5.5.7.3.2") };
         certReq.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(eku, false));
 
         var csrDer = certReq.CreateSigningRequest();
@@ -203,6 +228,13 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
     public static byte[] BuildPfxFromPkcs8(byte[] pkcs8, string keyAlgorithm, byte[] certDer, string password)
     {
         var cert = new X509Certificate2(certDer);
+        if (keyAlgorithm.StartsWith("MLDSA", StringComparison.Ordinal))
+        {
+            // the PKCS8 blob is self-describing (carries the ML-DSA algorithm OID)
+            using var mldsa = MLDsa.ImportPkcs8PrivateKey(pkcs8);
+            using var withKey = cert.CopyWithPrivateKey(mldsa);
+            return withKey.Export(X509ContentType.Pkcs12, password);
+        }
         if (keyAlgorithm == "ECDSA_P256")
         {
             using var ecdsa = ECDsa.Create();
@@ -281,8 +313,6 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
     /// parameters of the request stay reproducible (e.g. for a later renewal via certreq).</summary>
     public static string BuildRequestInf(string commonName, string sanAttr, string keyAlgorithm, string? template, string? subjectDn)
     {
-        var isEcc = keyAlgorithm == "ECDSA_P256";
-        var keyLength = isEcc ? "256" : keyAlgorithm == "RSA4096" ? "4096" : "2048";
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("[Version]");
         sb.AppendLine("Signature=\"$Windows NT$\"");
@@ -293,6 +323,38 @@ public sealed class SelfServiceCertService(CaRequestService submitter, ILogger<S
         else
             sb.AppendLine($"Subject = \"CN={commonName.Replace("\"", "")}\"");
         sb.AppendLine("Exportable = true");
+
+        if (keyAlgorithm.StartsWith("MLDSA", StringComparison.Ordinal))
+        {
+            // ML-DSA (FIPS 204) request per the AD CS ML-DSA template requirements:
+            // signature-only KSP usage, NoHash (ML-DSA signs pure), AT_SIGNATURE
+            var set = keyAlgorithm switch
+            {
+                "MLDSA44" => "44",
+                "MLDSA87" => "87",
+                _ => "65",
+            };
+            sb.AppendLine("KeyAlgorithm = \"ML-DSA:" + set + "\"");
+            sb.AppendLine("HashAlgorithm = NoHash");
+            sb.AppendLine("KeySpec = AT_SIGNATURE");
+            sb.AppendLine("KeyUsage = 0x80");
+            sb.AppendLine("MachineKeySet = true");
+            sb.AppendLine("ProviderName = \"ML-DSA:" + set + "#Microsoft Software Key Storage Provider\"");
+            sb.AppendLine("RequestType = PKCS10");
+            sb.AppendLine("SMIME = false");
+            if (!string.IsNullOrWhiteSpace(template))
+                sb.AppendLine($"Template = \"{template}\"");
+            if (!string.IsNullOrWhiteSpace(sanAttr))
+                sb.AppendLine($"SAN = \"{sanAttr.Replace("\"", "")}\"");
+            sb.AppendLine();
+            sb.AppendLine("[EnhancedKeyUsageExtension]");
+            sb.AppendLine("OID = 1.3.6.1.5.5.7.3.1        ; Server Authentication");
+            sb.AppendLine("OID = 1.3.6.1.5.5.7.3.2        ; Client Authentication");
+            return sb.ToString();
+        }
+
+        var isEcc = keyAlgorithm == "ECDSA_P256";
+        var keyLength = isEcc ? "256" : keyAlgorithm == "RSA4096" ? "4096" : "2048";
         sb.AppendLine($"KeyLength = {keyLength}");
         sb.AppendLine(isEcc ? "KeySpec = 0" : "KeySpec = 1");
         sb.AppendLine("KeyUsage = 0xa0");
