@@ -50,6 +50,20 @@ CA-Manager 的后量子密码（PQC）支持现状——分层说明，以及启
 | 2 | ML-KEM 注册 | ⏳ 微软 Phase 2（未提供） |
 | — | OpenPGP PQC（RFC 9980） | ⛔ 受阻于 BouncyCastle [#714](https://github.com/bcgit/bc-csharp/issues/714) |
 
+## 决策记录：OpenPGP PQC（2026-12）——延后至上游支持
+
+**决策**：维持 BouncyCastle.Cryptography 2.7.0，OpenPGP PQC 延后至上游实现 RFC 9980。已评估三条路径：
+
+| 路径 | 风险评估 |
+|------|----------------|
+| 升级 BouncyCastle 至 2.8.0-beta | 纯风险零收益——beta 中无 OpenPGP PQC；BC 是四个子系统（PGP 生成、CSR/CMS/CRL 解析、托管/打包）**共用的唯一密码库**，beta 升级波及全部 |
+| 基于 ML 原语手写 RFC 9980 v6 包 | 实现的是密码协议而非普通代码：与 GnuPG 2.5/Sequoia 的逐字节互操作（v6 包帧、指纹计算、ML-DSA 编码、ML-KEM+X25519 复合封装、AES-256 key wrap、SHA3-256 combiner）、安全评审、规范演进、交叉测试矩阵——数周级专家工作，且上游将来还会再做一遍 |
+| Sequoia CLI sidecar（唯一完整的 RFC 9980 实现） | 双密码栈（经典密钥在 BC、PQC 密钥在 Sequoia），密钥环/口令/托管语义需跨栈对齐，外加新的 Windows 外部依赖；中风险、收益有限 |
+
+**重新评估触发条件**：BouncyCastle.Cryptography 发布含 OpenPGP PQC（RFC 9980）支持的版本——关注 [issue #714](https://github.com/bcgit/bc-csharp/issues/714)。接入是**单点改动**：生成逻辑已收敛在 `PgpService`（Algorithm 选项 + 生成器分支）。
+
+**过渡缓解**：经典 vs PQC 的暴露面受现行**1 年密钥轮换**设计约束（按 RFC 9980 对 ML-KEM-768+X25519 的 v4 子密钥允许，库支持后可为现有身份追加 PQC 子密钥而无需重做主身份）；对端使用 Sequoia/GnuPG 2.5 可先行 PQC，与今天的经典接收方互不影响。
+
 ## 参考
 
 - [.NET 10 中的后量子密码](https://devblogs.microsoft.com/dotnet/post-quantum-cryptography-in-dotnet)

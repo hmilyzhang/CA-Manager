@@ -62,6 +62,28 @@ deny them — which is expected.
 | 2 | ML-KEM enrollment | ⏳ Microsoft Phase 2 (not available) |
 | — | OpenPGP PQC (RFC 9980) | ⛔ blocked on BouncyCastle [#714](https://github.com/bcgit/bc-csharp/issues/714) |
 
+## Decision record: OpenPGP PQC (2026-12) — deferred until upstream support
+
+**Decision**: keep BouncyCastle.Cryptography 2.7.0 and defer OpenPGP PQC until upstream
+implements RFC 9980. Three paths were evaluated:
+
+| Path | Risk assessment |
+|------|----------------|
+| Upgrade BouncyCastle to 2.8.0-beta | Pure risk, zero benefit — no OpenPGP PQC in the beta; BC is the **only crypto library** used by four subsystems (PGP generation, CSR/CMS/CRL parsing, escrow/kits), so a beta bump touches all of them |
+| Hand-roll RFC 9980 v6 packets on the existing ML primitives | Implementing a crypto protocol, not writing code: byte-exact interoperability with GnuPG 2.5/Sequoia (v6 framing, fingerprint computation, ML-DSA encoding, ML-KEM+X25519 composite encapsulation, AES-256 key wrap, SHA3-256 combiner), security review, an evolving spec, and a cross-implementation test matrix — weeks of expert work, and upstream will do it again |
+| Sequoia CLI sidecar (the only complete RFC 9980 implementation) | Dual crypto stacks (classical keys in BC, PQC keys in Sequoia) with divergent keyring/passphrase/escrow semantics plus a new external Windows dependency; medium risk, limited benefit |
+
+**Trigger for re-evaluation**: BouncyCastle.Cryptography ships a release containing
+OpenPGP PQC (RFC 9980) support — watch [issue #714](https://github.com/bcgit/bc-csharp/issues/714).
+Integration is a single point: the generation logic is already consolidated in
+`PgpService` (`Algorithm` option + generator branches).
+
+**Interim mitigation**: the classical-vs-PQC exposure is bounded by the existing
+**1-year key rotation** design (PQC subkeys can be added without re-issuing identities
+once the library supports it, per RFC 9980's v4-subkey allowance for ML-KEM-768+X25519);
+peer-side adopters (Sequoia, GnuPG 2.5) can use PQC keys with today's classical
+recipients unaffected.
+
 ## References
 
 - [Post-Quantum Cryptography in .NET 10](https://devblogs.microsoft.com/dotnet/post-quantum-cryptography-in-dotnet)
